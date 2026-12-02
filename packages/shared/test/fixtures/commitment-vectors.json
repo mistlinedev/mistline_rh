@@ -1,0 +1,89 @@
+{
+  "tag": "0xa3956bcf90ec557ce2c467226b81f9dc5f003835ef2c936f83c691930bf58a44",
+  "vectors": [
+    {
+      "chainId": "46630",
+      "escrow": "0x00000000000000000000000000000000000e5c40",
+      "owner": "0x1111111111111111111111111111111111111111",
+      "token": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+      "amount": "1000000000000000000",
+      "expiry": "1800000000",
+      "kind": "0",
+      "triggerPrice": "38000000000",
+      "slippageBps": "100",
+      "trailBps": "0",
+      "salt": "0x0101010101010101010101010101010101010101010101010101010101010101",
+      "commitment": "0x87adda46231b64241c6ed7eefad6dd1c53130d37b70e60e2a5c1a496c629bfb6"
+    },
+    {
+      "chainId": "4663",
+      "escrow": "0x00000000000000000000000000000000000e5c40",
+      "owner": "0x2222222222222222222222222222222222222222",
+      "token": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+      "amount": "123456789000000000000",
+      "expiry": "18446744073709551615",
+      "kind": "1",
+      "triggerPrice": "1606938044258990275541962092341162602522202993782792835301376",
+      "slippageBps": "9999",
+      "trailBps": "0",
+      "salt": "0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe",
+      "commitment": "0xeea7bfb375e776057d8cb090668be521b7d9cd95b67179add3b2495f8235950d"
+    },
+    {
+      "chainId": "46630",
+      "escrow": "0x0000000000000000000000000000000000ba5ed0",
+      "owner": "0x3333333333333333333333333333333333333333",
+      "token": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+      "amount": "1",
+      "expiry": "1",
+      "kind": "0",
+      "triggerPrice": "1",
+      "slippageBps": "0",
+      "trailBps": "0",
+      "salt": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "commitment": "0x76948ebf48b883994f88518f19fd3acef67e0a7bfe730480ed5b187abf5d742a"
+    },
+    {
+      "chainId": "4663",
+      "escrow": "0x0000000000000000000000000000000000ba5ed0",
+      "owner": "0x4444444444444444444444444444444444444444",
+      "token": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+      "amount": "2500000000000000000",
+      "expiry": "1900000000",
+      "kind": "2",
+      "triggerPrice": "0",
+      "slippageBps": "150",
+      "trailBps": "750",
+      "salt": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+      "commitment": "0x219e53f6dcae3138d59e5fafdfc18d6ecce4e2f7eb41c635e53b423d9a421cd3"
+    },
+    {
+      "chainId": "46630",
+      "escrow": "0x00000000000000000000000000000000000e5c40",
+      "owner": "0x5555555555555555555555555555555555555555",
+      "token": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+      "amount": "20000000",
+      "expiry": "1800000000",
+      "kind": "3",
+      "triggerPrice": "38400000000",
+      "slippageBps": "100",
+      "trailBps": "0",
+      "salt": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "commitment": "0xdcb2da1f603b88eca7852d77609cb5cf7530be1181b41704d844bfe81bda2b84"
+    },
+    {
+      "chainId": "4663",
+      "escrow": "0x0000000000000000000000000000000000ba5ed0",
+      "owner": "0x6666666666666666666666666666666666666666",
+      "token": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+      "amount": "340282366920938463463374607431768211455",
+      "expiry": "18446744073709551615",
+      "kind": "4",
+      "triggerPrice": "1606938044258990275541962092341162602522202993782792835301376",
+      "slippageBps": "9999",
+      "trailBps": "0",
+      "salt": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "commitment": "0x6c5db31aef28dc943731407efdc76390554955ca7665c8771b24c2eb9292af46"
+    }
+  ]
+}

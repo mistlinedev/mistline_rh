@@ -1,0 +1,28 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
+evm_version = "cancun"
+optimizer = true
+# 800 runs matches the official Uniswap v3 build, which keeps the test-only factory under the size limit.
+optimizer_runs = 800
+# Tests load the test-only Uniswap v3 factory artifact by path, so filtered runs find it too.
+# The commitment vector test reads the fixture that the TypeScript package generates.
+fs_permissions = [
+  { access = "read", path = "./out" },
+  { access = "read", path = "../packages/shared/test/fixtures" },
+]
+remappings = [
+  "forge-std/=lib/forge-std/src/",
+  "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+  "v3-core/=lib/v3-core/contracts/",
+]
+
+[fuzz]
+runs = 1000
+
+[rpc_endpoints]
+robinhood = "${ROBINHOOD_MAINNET_RPC}"
+robinhood_testnet = "${ROBINHOOD_TESTNET_RPC}"

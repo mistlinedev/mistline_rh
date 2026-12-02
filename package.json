@@ -1,0 +1,21 @@
+{
+  "name": "veilstop",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "agent",
+    "ops",
+    "web"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "overrides": {
+    "chainsig.js": {
+      "@noble/curves": "1.9.7"
+    }
+  },
+  "devDependencies": {
+    "supabase": "^2.122.1"
+  }
+}

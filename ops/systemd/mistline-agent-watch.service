@@ -1,0 +1,9 @@
+[Unit]
+Description=Mistline agent watch (alerts on Telegram when the TEE agent goes offline)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/mistline-agent-watch
+EnvironmentFile=%h/mistline-agent-watch/.env
+ExecStart=/usr/bin/env node --experimental-strip-types --no-warnings scripts/agent-watch.ts

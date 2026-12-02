@@ -1,0 +1,215 @@
+{
+  "network": "robinhood-testnet",
+  "chainId": 46630,
+  "deployer": "0x8D90514D72F296CBdA82b5831cb2Cc5670f65A81",
+  "agent": "0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93",
+  "multicall3": "0xcA11bde05977b3631167028862bE2a173976CA11",
+  "markets": {
+    "TSLA": {
+      "symbol": "TSLA",
+      "token": "0xC9f9c86933092BbbfFF3CCb4b105A4A94bf3Bd4E",
+      "fee": 3000,
+      "pool": "0x99167E95c3F7338182CDB5ea629fAbcF7456bc01",
+      "stockIsToken0": false,
+      "liquiditySeeded": true,
+      "ranges": {
+        "usdg": {
+          "lower": 216840,
+          "upper": 219060
+        },
+        "stock": {
+          "lower": 214560,
+          "upper": 216780
+        },
+        "tickAtSeed": 216793
+      },
+      "config": {
+        "maxStaleness": 21600,
+        "maxDeviationBps": 500,
+        "maxSlippageBps": 500,
+        "checkOraclePaused": false
+      },
+      "feed": "0x50d0418cf2863d393cc50cf144d0cd4e28082bdf",
+      "caps": {
+        "sell": {
+          "maxOrder": "5000000000000000000",
+          "maxOpen": "50000000000000000000",
+          "minOrder": "10000000000000000"
+        },
+        "buy": {
+          "maxOrder": "2000000000",
+          "maxOpen": "20000000000",
+          "minOrder": "5000000"
+        }
+      },
+      "mainnetFeed": "0x4A1166a659A55625345e9515b32adECea5547C38"
+    },
+    "AMZN": {
+      "symbol": "AMZN",
+      "token": "0x5884aD2f920c162CFBbACc88C9C51AA75eC09E02",
+      "fee": 3000,
+      "mainnetFeed": "0xD5a1508ceD74c084eBf3cBe853e2C968fB2a651C",
+      "feed": "0xdb23708d89a9ccc353520574df6f32f8027bb3d4",
+      "pool": "0xE38bdef39fec29528735d2D1a1F6B6d35F8aDC40",
+      "stockIsToken0": true,
+      "liquiditySeeded": true,
+      "ranges": {
+        "usdg": {
+          "lower": -221640,
+          "upper": -220680
+        },
+        "stock": {
+          "lower": -220620,
+          "upper": -219660
+        },
+        "tickAtSeed": -220626
+      },
+      "config": {
+        "maxStaleness": 21600,
+        "maxDeviationBps": 500,
+        "maxSlippageBps": 500,
+        "checkOraclePaused": false
+      },
+      "caps": {
+        "sell": {
+          "maxOrder": "8000000000000000000",
+          "maxOpen": "80000000000000000000",
+          "minOrder": "20000000000000000"
+        },
+        "buy": {
+          "maxOrder": "2000000000",
+          "maxOpen": "20000000000",
+          "minOrder": "5000000"
+        }
+      }
+    },
+    "PLTR": {
+      "symbol": "PLTR",
+      "token": "0x1FBE1a0e43594b3455993B5dE5Fd0A7A266298d0",
+      "fee": 3000,
+      "mainnetFeed": "0x820ABedFF239034956B7A9d2F0a331f9F075eB4c",
+      "feed": "0xd55d4e04e1767b4cba98161fdbe57ba7cb8046f7",
+      "pool": "0xDB130718614093b053f44C9AEf50cD73A47dD3E6",
+      "stockIsToken0": true,
+      "liquiditySeeded": true,
+      "ranges": {
+        "usdg": {
+          "lower": -225360,
+          "upper": -224400
+        },
+        "stock": {
+          "lower": -224340,
+          "upper": -223380
+        },
+        "tickAtSeed": -224348
+      },
+      "config": {
+        "maxStaleness": 21600,
+        "maxDeviationBps": 500,
+        "maxSlippageBps": 500,
+        "checkOraclePaused": false
+      },
+      "caps": {
+        "sell": {
+          "maxOrder": "12000000000000000000",
+          "maxOpen": "120000000000000000000",
+          "minOrder": "30000000000000000"
+        },
+        "buy": {
+          "maxOrder": "2000000000",
+          "maxOpen": "20000000000",
+          "minOrder": "5000000"
+        }
+      }
+    },
+    "AMD": {
+      "symbol": "AMD",
+      "token": "0x71178BAc73cBeb415514eB542a8995b82669778d",
+      "fee": 3000,
+      "mainnetFeed": "0x943A29E7ae51A4798823ca9eEd2ed533B2A22C72",
+      "feed": "0x0466f1227b4d50109d957d013a74f351246fc849",
+      "pool": "0x798aBE5064De554A81B8d16DA6001BaD98b86D7f",
+      "stockIsToken0": false,
+      "liquiditySeeded": true,
+      "ranges": {
+        "usdg": {
+          "lower": 215160,
+          "upper": 216120
+        },
+        "stock": {
+          "lower": 214140,
+          "upper": 215100
+        },
+        "tickAtSeed": 215142
+      },
+      "config": {
+        "maxStaleness": 21600,
+        "maxDeviationBps": 500,
+        "maxSlippageBps": 500,
+        "checkOraclePaused": false
+      },
+      "caps": {
+        "sell": {
+          "maxOrder": "4000000000000000000",
+          "maxOpen": "40000000000000000000",
+          "minOrder": "10000000000000000"
+        },
+        "buy": {
+          "maxOrder": "2000000000",
+          "maxOpen": "20000000000",
+          "minOrder": "5000000"
+        }
+      }
+    }
+  },
+  "usdg": "0x5e406f207f5602107e288b39bee55d0545d8ef46",
+  "uniswapV3Factory": "0xd701108bb5ade79344e6749b0cdc0b8c36b36569",
+  "poolOperator": "0x95a396290c484ab16b6c4fab997b51aaaa356ed3",
+  "agentTee": {
+    "contractId": "veilstop-agent-tee-fe2d65.testnet",
+    "ownerId": "mistline-owner-a34c6c.testnet",
+    "evmAddress": "0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93",
+    "orderPublicKey": "0x9baa5dd1a8f181c652127061b19bdb321fa1176478d19be324e8429dd54d536b",
+    "wasmHash": "3tDJsHNk9iby2N76hMZzhuL1dC6ib4MV8QPrnjak3pED",
+    "image": "docker.io/veils26/veilstop-agent@sha256:03867c2db35f3380e518d814db8cc98bf0f309267abd0b33404a46c7e4306533",
+    "composeHash": "e0ff6ccab58ce6b86f09b114560864c9931a3dcf3027706b3362201902a2f8b5",
+    "dstackVersion": "0.5.15",
+    "instanceType": "tdx.small",
+    "measurements": {
+      "rtmrs": {
+        "mrtd": "20038376b145055508e1a8538a864857e8180f989ea8aac4954d432c494872aa48e6946b381fe6bb28d8b9e703ed65d3",
+        "rtmr0": "68102e7b524af310f7b7d426ce75481e36c40f5d513a9009c046e9d37e31551f0134d954b496a3357fd61d03f07ffe96",
+        "rtmr1": "786417fa26b5d90d1289025506055e511ff09fd608f4727bb3cf159279a52af23117b6248024d0b186aceabebf6f86ec",
+        "rtmr2": "255b32bf5ea23ac7f1d2b94926a500abb532d6f640d26dd5c07eff7011bac2f271420a433a4c0041cad889009296ffae"
+      },
+      "key_provider_event_digest": "1de9cfa982eab350c1c6719fed6f35f9be554d202c26d354e498b0b9e6ad2e6e1e02df3abfa85bd8113c9ea219c16deb",
+      "app_compose_hash_payload": "e0ff6ccab58ce6b86f09b114560864c9931a3dcf3027706b3362201902a2f8b5"
+    },
+    "deletedCvms": [
+      "b3c8febe-c943-4270-8776-60525a271f54",
+      "5692b51b-923b-4ff7-a570-b8b677f9e533",
+      "ec9169e1-b627-4527-8d61-e931c5fbc6fd",
+      "5ea8959b-8dfa-4ca5-abe3-37924c744125",
+      "4a2a5ab8-ec84-49b9-aeed-63641ad0e888",
+      "49e07384-0055-45df-bdfa-f49f2c2104a4",
+      "023ca6ac-4646-44a4-bfde-763bf1ffe0d7",
+      "a5ed4950-6249-4f36-a027-09a81122effb",
+      "4d541400-f222-46ac-8882-2ca32de1f029",
+      "216853cf-cb85-423c-ad8d-4ac6b77af0fd"
+    ],
+    "phala": {
+      "vmUuid": "8bdb397f-1203-4683-8359-6c25473e3387",
+      "appId": "041d5f986fe571ae54ca5298418fee04d4900108",
+      "composeHash": "e0ff6ccab58ce6b86f09b114560864c9931a3dcf3027706b3362201902a2f8b5",
+      "osImageHash": "4597735f1a38ad8ec9f781356b88737fc052062deb7c9aaa4be89bf1b35643ca",
+      "dashboard": "https://cloud.phala.network/dashboard/cvms/8bdb397f-1203-4683-8359-6c25473e3387"
+    }
+  },
+  "escrowV4": "0x9936175d7c6df75e019b32056013580ecd0439f7",
+  "escrowV4Block": "159298798",
+  "escrowV5": "0x6c3443bd5f56709fb50c9e9d310881fef78e0640",
+  "escrowV5Block": "159350307",
+  "escrow": "0xdd8edc8dd0ab6de9fac66cc8e2eb19ee9cc87ffb",
+  "escrowBlock": "159966373",
+  "seedOperator": "0x1d9b5df35bd42da96677dca5f67ac1da1f47aba3"
+}

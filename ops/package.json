@@ -1,0 +1,27 @@
+{
+  "name": "@veilstop/ops",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Testnet operations for Veilstop: deploy the escrow with its stand-in USDG, feed and Uniswap v3 pool, push prices, and create encrypted test orders.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "deploy:testnet": "node --experimental-strip-types --no-warnings scripts/deploy-testnet.ts",
+    "price": "node --experimental-strip-types --no-warnings scripts/set-price.ts",
+    "order": "node --experimental-strip-types --no-warnings scripts/create-order.ts",
+    "test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "execution": "node --experimental-strip-types --no-warnings scripts/show-execution.ts",
+    "set-agent": "node --experimental-strip-types --no-warnings scripts/set-agent.ts",
+    "mirror": "node --experimental-strip-types --no-warnings scripts/mirror-price.ts"
+  },
+  "dependencies": {
+    "@veilstop/shared": "0.1.0",
+    "dotenv": "17.4.2",
+    "viem": "2.58.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3"
+  }
+}

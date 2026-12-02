@@ -1,0 +1,11 @@
+[Unit]
+Description=Mistline testnet price mirror (one pass)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/mistline-mirror
+EnvironmentFile=%h/mistline-mirror/.env
+ExecStart=/usr/bin/env node --experimental-strip-types --no-warnings scripts/mirror-price.ts
+TimeoutStartSec=300
+Nice=10

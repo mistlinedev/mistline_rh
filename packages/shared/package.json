@@ -1,0 +1,27 @@
+{
+  "name": "@veilstop/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Order schema, commitment, HPKE order encryption and chain definitions shared by the Veilstop agent and web app.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./file-store": "./src/file-store.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "gen:vectors": "node --experimental-strip-types --no-warnings scripts/gen-commitment-vectors.ts",
+    "gen:abi": "node --experimental-strip-types --no-warnings scripts/gen-escrow-abi.ts"
+  },
+  "dependencies": {
+    "@hpke/chacha20poly1305": "1.8.1",
+    "@hpke/core": "1.10.1",
+    "@hpke/dhkem-x25519": "1.8.1",
+    "viem": "2.58.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3"
+  }
+}

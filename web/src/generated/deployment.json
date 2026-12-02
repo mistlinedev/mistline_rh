@@ -1,0 +1,68 @@
+{
+  "network": "robinhood-testnet",
+  "chainId": 46630,
+  "escrow": "0xdd8edc8dd0ab6de9fac66cc8e2eb19ee9cc87ffb",
+  "escrowBlock": "159966373",
+  "agent": "0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93",
+  "usdg": "0x5e406f207f5602107e288b39bee55d0545d8ef46",
+  "multicall3": "0xcA11bde05977b3631167028862bE2a173976CA11",
+  "markets": {
+    "TSLA": {
+      "symbol": "TSLA",
+      "token": "0xC9f9c86933092BbbfFF3CCb4b105A4A94bf3Bd4E",
+      "feed": "0x50d0418cf2863d393cc50cf144d0cd4e28082bdf",
+      "pool": "0x99167E95c3F7338182CDB5ea629fAbcF7456bc01",
+      "fee": 3000,
+      "stockIsToken0": false
+    },
+    "AMZN": {
+      "symbol": "AMZN",
+      "token": "0x5884aD2f920c162CFBbACc88C9C51AA75eC09E02",
+      "feed": "0xdb23708d89a9ccc353520574df6f32f8027bb3d4",
+      "pool": "0xE38bdef39fec29528735d2D1a1F6B6d35F8aDC40",
+      "fee": 3000,
+      "stockIsToken0": true
+    },
+    "PLTR": {
+      "symbol": "PLTR",
+      "token": "0x1FBE1a0e43594b3455993B5dE5Fd0A7A266298d0",
+      "feed": "0xd55d4e04e1767b4cba98161fdbe57ba7cb8046f7",
+      "pool": "0xDB130718614093b053f44C9AEf50cD73A47dD3E6",
+      "fee": 3000,
+      "stockIsToken0": true
+    },
+    "AMD": {
+      "symbol": "AMD",
+      "token": "0x71178BAc73cBeb415514eB542a8995b82669778d",
+      "feed": "0x0466f1227b4d50109d957d013a74f351246fc849",
+      "pool": "0x798aBE5064De554A81B8d16DA6001BaD98b86D7f",
+      "fee": 3000,
+      "stockIsToken0": false
+    }
+  },
+  "near": {
+    "network": "testnet",
+    "agentContractId": "veilstop-agent-tee-fe2d65.testnet",
+    "ownerId": "mistline-owner-a34c6c.testnet",
+    "mpcContractId": "v1.signer-prod.testnet"
+  },
+  "tee": {
+    "platform": "Phala Cloud, Intel TDX",
+    "dstackVersion": "0.5.15",
+    "instanceType": "tdx.small",
+    "image": "docker.io/veils26/veilstop-agent@sha256:03867c2db35f3380e518d814db8cc98bf0f309267abd0b33404a46c7e4306533",
+    "composeHash": "e0ff6ccab58ce6b86f09b114560864c9931a3dcf3027706b3362201902a2f8b5",
+    "measurements": {
+      "rtmrs": {
+        "mrtd": "20038376b145055508e1a8538a864857e8180f989ea8aac4954d432c494872aa48e6946b381fe6bb28d8b9e703ed65d3",
+        "rtmr0": "68102e7b524af310f7b7d426ce75481e36c40f5d513a9009c046e9d37e31551f0134d954b496a3357fd61d03f07ffe96",
+        "rtmr1": "786417fa26b5d90d1289025506055e511ff09fd608f4727bb3cf159279a52af23117b6248024d0b186aceabebf6f86ec",
+        "rtmr2": "255b32bf5ea23ac7f1d2b94926a500abb532d6f640d26dd5c07eff7011bac2f271420a433a4c0041cad889009296ffae"
+      },
+      "key_provider_event_digest": "1de9cfa982eab350c1c6719fed6f35f9be554d202c26d354e498b0b9e6ad2e6e1e02df3abfa85bd8113c9ea219c16deb",
+      "app_compose_hash_payload": "e0ff6ccab58ce6b86f09b114560864c9931a3dcf3027706b3362201902a2f8b5"
+    },
+    "evmAddress": "0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93",
+    "orderPublicKey": "0x9baa5dd1a8f181c652127061b19bdb321fa1176478d19be324e8429dd54d536b"
+  }
+}

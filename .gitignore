@@ -1,0 +1,21 @@
+notes/
+node_modules/
+.env
+.env.*
+!.env.example
+contracts/lib/
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+near-agent-contract/target/
+near-agent-contract/build/
+.local/
+supabase/.temp/
+web/.next/
+web/out/
+web/.wrangler/
+*.tsbuildinfo
+.dev.vars
+
+# Session notes stay local, never pushed
+CLAUDE.md

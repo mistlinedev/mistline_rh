@@ -19,8 +19,10 @@ use shade_attestation::{
 pub use internal::events::Event;
 pub use internal::helpers::AgentRemovalReason;
 pub use views::{AgentValidity, AgentView, ContractInfo};
+pub use veilstop::OrderKeyView;
 
 mod internal;
+mod migrate;
 mod owner;
 mod veilstop;
 pub mod views;
@@ -38,8 +40,9 @@ pub struct Contract {
     pub approved_ppids: IterableSet<Ppid>,
     pub agents: IterableMap<AccountId, Agent>,
     pub whitelisted_agents_for_local: IterableSet<AccountId>,
-    // Veilstop: X25519 public key (0x-prefixed hex) the browser encrypts orders to. Set once by a valid agent.
-    pub order_public_key: Option<String>,
+    // Veilstop: X25519 order public keys (0x-prefixed hex) by version, index 0 is version 1. The last
+    // entry is the current version, the one browsers encrypt to. Each is set once by a valid agent.
+    pub order_public_keys: Vec<Option<String>>,
     // Veilstop: start of the current one hour signing window and the signatures used in it.
     pub sign_window_start_ms: u64,
     pub sign_count_in_window: u32,
@@ -82,7 +85,7 @@ impl Contract {
             approved_ppids: IterableSet::new(StorageKey::ApprovedPpids),
             agents: IterableMap::new(StorageKey::Agents),
             whitelisted_agents_for_local: IterableSet::new(StorageKey::WhitelistedAgentsForLocal),
-            order_public_key: None,
+            order_public_keys: vec![None],
             sign_window_start_ms: 0,
             sign_count_in_window: 0,
         }
@@ -97,9 +100,7 @@ impl Contract {
         // New agents must cover storage; re-registration only updates existing state (no extra storage)
         if !already_registered {
             // You should update the STORAGE_BYTES_TO_REGISTER const if you store more data
-            let storage_cost = env::storage_byte_cost()
-                .checked_mul(STORAGE_BYTES_TO_REGISTER)
-                .unwrap();
+            let storage_cost = registration_storage_cost();
             require!(
                 env::attached_deposit() >= storage_cost,
                 &format!(
@@ -139,4 +140,55 @@ impl Contract {
 
         true
     }
+
+    /// Removes a registered agent that the contract would no longer accept: its attestation has run
+    /// out, its measurements or PPID are no longer approved, or (local mode) it left the whitelist.
+    /// Anyone may call it, so a dead agent does not stay listed until the owner removes it by hand
+    /// (audit F-05). Panics with "Agent not registered" for an unknown account and with "Agent is
+    /// valid" for an agent that `get_agent` reports as Valid. Returns the reasons and emits
+    /// `agent_removed` with them.
+    ///
+    /// The storage deposit stays in the contract, where it pays for the contract's own storage. The
+    /// account that paid it is the agent's ephemeral account, whose key died with its TEE, so a refund
+    /// there would be lost, and a payout to the caller would hand the sponsor's money to a stranger.
+    /// A live agent gets its deposit back through `unregister_agent`.
+    pub fn prune_agent(&mut self, account_id: AccountId) -> Vec<AgentRemovalReason> {
+        let agent = self.agents.get(&account_id).expect("Agent not registered");
+        let reasons = self.check_invalid_reasons(&account_id, agent);
+        require!(!reasons.is_empty(), "Agent is valid");
+        self.agents.remove(&account_id);
+        Event::AgentRemoved {
+            account_id: &account_id,
+            reasons: reasons.clone(),
+        }
+        .emit();
+        reasons
+    }
+
+    /// Removes the calling agent from the registry and sends the storage deposit of one registration
+    /// (`STORAGE_BYTES_TO_REGISTER` at the current byte cost, never more than `register_agent`
+    /// required) back to it. An agent calls this on a clean shutdown, before it deletes its own
+    /// account in favour of the sponsor, so the sponsor gets back everything but the gas it burned.
+    /// Works for an agent the contract already considers invalid. Panics with "Agent not registered"
+    /// when the caller is not listed. Emits `agent_removed` with reason `SelfRemoval`.
+    pub fn unregister_agent(&mut self) -> Promise {
+        let account_id = env::predecessor_account_id();
+        require!(
+            self.agents.remove(&account_id).is_some(),
+            "Agent not registered"
+        );
+        Event::AgentRemoved {
+            account_id: &account_id,
+            reasons: vec![AgentRemovalReason::SelfRemoval],
+        }
+        .emit();
+        Promise::new(account_id).transfer(registration_storage_cost())
+    }
+}
+
+/// The deposit `register_agent` requires from a new agent, and what `unregister_agent` refunds.
+pub(crate) fn registration_storage_cost() -> NearToken {
+    env::storage_byte_cost()
+        .checked_mul(STORAGE_BYTES_TO_REGISTER)
+        .unwrap()
 }

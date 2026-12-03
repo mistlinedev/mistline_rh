@@ -6,6 +6,7 @@ import { veilstopEscrowAbi } from "@veilstop/shared";
 import { publicClient } from "./chain.ts";
 import { deployment, type WebMarket } from "./deployment.ts";
 import type { MarketChangeInput, OwnerChanges } from "./owner-changes.ts";
+import { wordOf, type PoolBook } from "./pool-quote.ts";
 import { isMissingFunction, isShortCapsResult, legacyCapsAbi, type PreflightState } from "./preflight.ts";
 
 const multicallTimeAbi = parseAbi(["function getCurrentBlockTimestamp() view returns (uint256)"]);
@@ -68,17 +69,18 @@ export async function readCaps(token: Address): Promise<MarketCaps | undefined> 
 
 /** Fresh reads for the checks that run before the wallet is asked to approve. */
 export async function readPreflight(token: Address): Promise<PreflightState> {
-  const [caps, [paused, status]] = await Promise.all([
+  const [caps, [paused, status, config]] = await Promise.all([
     readCaps(token),
     publicClient.multicall({
       allowFailure: false,
       contracts: [
         { ...escrow, functionName: "paused" },
         { ...escrow, functionName: "marketStatus", args: [token] },
+        { ...escrow, functionName: "getMarket", args: [token] },
       ],
     }),
   ]);
-  return { paused, enabled: status.enabled, caps };
+  return { paused, enabled: status.enabled, caps, maxSlippageBps: Number(config.maxSlippageBps) };
 }
 
 export async function readMarket(market: WebMarket): Promise<MarketState> {
@@ -246,7 +248,7 @@ export async function readOwnerChanges(): Promise<OwnerChanges | null> {
     if (isMissingFunction(error)) return null;
     throw error;
   }
-  const [[gracePeriod, agent], markets] = await Promise.all([
+  const [[gracePeriod, agent], markets, configs] = await Promise.all([
     publicClient.multicall({
       allowFailure: false,
       contracts: [
@@ -258,16 +260,95 @@ export async function readOwnerChanges(): Promise<OwnerChanges | null> {
       allowFailure: false,
       contracts: deployment.markets.map((m) => ({ ...escrow, functionName: "getPendingMarket", args: [m.token] }) as const),
     }),
+    publicClient.multicall({
+      allowFailure: false,
+      contracts: deployment.markets.map((m) => ({ ...escrow, functionName: "getMarket", args: [m.token] }) as const),
+    }),
   ]);
   return {
     changeDelay,
     gracePeriod,
     agent: agent.readyAt === 0n ? undefined : { agent: agent.agent, readyAt: agent.readyAt },
     markets: markets.flatMap((p, i) => {
+      if (p.readyAt === 0n) return [];
       const input: MarketChangeInput = { ...p.input };
-      return p.readyAt === 0n ? [] : [{ symbol: deployment.markets[i].symbol, token: deployment.markets[i].token, input, readyAt: p.readyAt }];
+      const c = configs[i];
+      const current: MarketChangeInput = {
+        feed: c.feed,
+        pool: c.pool,
+        maxStaleness: Number(c.maxStaleness),
+        maxDeviationBps: Number(c.maxDeviationBps),
+        maxSlippageBps: Number(c.maxSlippageBps),
+        checkOraclePaused: c.checkOraclePaused,
+      };
+      return [{ symbol: deployment.markets[i].symbol, token: deployment.markets[i].token, input, current, readyAt: p.readyAt }];
     }),
   };
+}
+
+const poolAbi = parseAbi([
+  "function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint8 feeProtocol, bool unlocked)",
+  "function liquidity() view returns (uint128)",
+  "function fee() view returns (uint24)",
+  "function tickSpacing() view returns (int24)",
+  "function tickBitmap(int16 wordPosition) view returns (uint256)",
+  "function ticks(int24 tick) view returns (uint128 liquidityGross, int128 liquidityNet, uint256 feeGrowthOutside0X128, uint256 feeGrowthOutside1X128, int56 tickCumulativeOutside, uint160 secondsPerLiquidityOutsideX128, uint32 secondsOutside, bool initialized)",
+]);
+
+/** Bitmap words read on each side of the current one. One word spans 256 tick spacings, a factor of about 4.6 in price at spacing 60. */
+const POOL_WORDS_EACH_SIDE = 2;
+
+/**
+ * The market pool's state for a local quote (pool-quote.ts): slot0 and the active liquidity, the
+ * tickBitmap words around the price and the liquidityNet of every initialized tick in them. Three
+ * multicalls, all reads.
+ */
+export async function readPoolBook(market: WebMarket): Promise<PoolBook> {
+  const pool = { address: market.pool, abi: poolAbi } as const;
+  const [slot0, liquidity, fee, tickSpacing] = await publicClient.multicall({
+    allowFailure: false,
+    contracts: [
+      { ...pool, functionName: "slot0" },
+      { ...pool, functionName: "liquidity" },
+      { ...pool, functionName: "fee" },
+      { ...pool, functionName: "tickSpacing" },
+    ],
+  });
+  const center = wordOf(Math.floor(slot0[1] / tickSpacing));
+  const positions: number[] = [];
+  for (let d = -POOL_WORDS_EACH_SIDE; d <= POOL_WORDS_EACH_SIDE; d++) positions.push(center + d);
+  const bitmaps = await publicClient.multicall({
+    allowFailure: false,
+    contracts: positions.map((w) => ({ ...pool, functionName: "tickBitmap", args: [w] }) as const),
+  });
+  const words = new Map(positions.map((w, i) => [w, bitmaps[i]] as const));
+  const initialized: number[] = [];
+  for (const [w, bits] of words) for (let b = 0; b < 256; b++) if ((bits >> BigInt(b)) & 1n) initialized.push((w * 256 + b) * tickSpacing);
+  const ticks = initialized.length
+    ? await publicClient.multicall({ allowFailure: false, contracts: initialized.map((t) => ({ ...pool, functionName: "ticks", args: [t] }) as const) })
+    : [];
+  return {
+    sqrtPriceX96: slot0[0],
+    tick: slot0[1],
+    liquidity,
+    fee,
+    tickSpacing,
+    words,
+    liquidityNet: new Map(initialized.map((t, i) => [t, ticks[i][1]] as const)),
+  };
+}
+
+/**
+ * The slippage limit the escrow stored with each order when it was created (escrow v6 and later).
+ * It refuses any leg above it for the order's whole life, whatever the market's limit is now.
+ */
+export async function readOrderSlippageLimits(ids: readonly bigint[]): Promise<Map<bigint, number>> {
+  if (ids.length === 0) return new Map();
+  const orders = await publicClient.multicall({
+    allowFailure: false,
+    contracts: ids.map((id) => ({ ...escrow, functionName: "getOrder", args: [id] }) as const),
+  });
+  return new Map(ids.map((id, i) => [id, Number(orders[i].maxSlippageBps)] as const));
 }
 
 export async function readAllowance(owner: Address, token: Address): Promise<bigint> {

@@ -1,0 +1,13 @@
+{
+  "ref": "mistline_copilot_proxy",
+  "description": "Mistline copilot proxy: at most 20 requests per 10 s per IP and data center",
+  "expression": "(http.request.uri.path contains \"/api/near-ai/\")",
+  "action": "block",
+  "ratelimit": {
+    "characteristics": ["cf.colo.id", "ip.src"],
+    "period": 10,
+    "requests_per_period": 20,
+    "mitigation_timeout": 10
+  },
+  "enabled": true
+}

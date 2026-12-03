@@ -16,6 +16,17 @@ export async function agentKey() {
   return { pair, publicKey: await importPublicKey(await exportPublicKey(pair.publicKey)) };
 }
 
+/** A key ring lookup that knows only version 1, the shape OrderBook takes (audit F-08). */
+export function v1Key(key: CryptoKey): (version: number) => CryptoKey | undefined {
+  return (version) => (version === 1 ? key : undefined);
+}
+
+/** A second order key, the one a rotation to version 2 would derive. */
+export async function agentKeyV2() {
+  const pair = await deriveOrderKeyPair(new Uint8Array(32).fill(10));
+  return { pair, publicKey: await importPublicKey(await exportPublicKey(pair.publicKey)) };
+}
+
 export class MemoryStore implements OrderStore {
   rows: EnvelopeRow[] = [];
   reads = 0;
@@ -100,8 +111,8 @@ export class FakeReader implements EscrowReader {
 export const USD = 1_000_000n;
 
 /** Seals the legs like the browser does and registers an open order on the fake chain. */
-export async function placeOrder(reader: FakeReader, store: MemoryStore, legs: OrderParams[], opts: { amount?: bigint; expiry?: bigint; createdAt?: bigint; buy?: boolean; maxSlippageBps?: number } = {}) {
-  const { publicKey } = await agentKey();
+export async function placeOrder(reader: FakeReader, store: MemoryStore, legs: OrderParams[], opts: { amount?: bigint; expiry?: bigint; createdAt?: bigint; buy?: boolean; maxSlippageBps?: number; sealTo?: CryptoKey; keyVersion?: number } = {}) {
+  const publicKey = opts.sealTo ?? (await agentKey()).publicKey;
   const amount = opts.amount ?? 10n ** 17n;
   const expiry = opts.expiry ?? 2_000_000_000n;
   const ctx = { chainId: CHAIN_ID, escrow: ESCROW, owner: OWNER, token: TOKEN, amount, expiry };
@@ -109,7 +120,7 @@ export async function placeOrder(reader: FakeReader, store: MemoryStore, legs: O
   const salts: Hex[] = [];
   for (const params of legs) {
     const salt = randomSalt();
-    const { commitment, envelope } = await sealOrder(publicKey, ctx, params, salt);
+    const { commitment, envelope } = await sealOrder(publicKey, ctx, params, salt, opts.keyVersion);
     await store.put({ chainId: CHAIN_ID, escrow: ESCROW, owner: OWNER, commitment, envelope });
     commitments.push(commitment);
     salts.push(salt);

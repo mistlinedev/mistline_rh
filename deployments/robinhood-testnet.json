@@ -72,13 +72,13 @@
       },
       "caps": {
         "sell": {
-          "maxOrder": "8000000000000000000",
-          "maxOpen": "80000000000000000000",
+          "maxOrder": "2500000000000000000",
+          "maxOpen": "10000000000000000000",
           "minOrder": "20000000000000000"
         },
         "buy": {
-          "maxOrder": "2000000000",
-          "maxOpen": "20000000000",
+          "maxOrder": "500000000",
+          "maxOpen": "2000000000",
           "minOrder": "5000000"
         }
       }
@@ -111,13 +111,13 @@
       },
       "caps": {
         "sell": {
-          "maxOrder": "12000000000000000000",
-          "maxOpen": "120000000000000000000",
+          "maxOrder": "4000000000000000000",
+          "maxOpen": "16000000000000000000",
           "minOrder": "30000000000000000"
         },
         "buy": {
-          "maxOrder": "2000000000",
-          "maxOpen": "20000000000",
+          "maxOrder": "350000000",
+          "maxOpen": "1400000000",
           "minOrder": "5000000"
         }
       }
@@ -150,13 +150,13 @@
       },
       "caps": {
         "sell": {
-          "maxOrder": "4000000000000000000",
-          "maxOpen": "40000000000000000000",
+          "maxOrder": "1500000000000000000",
+          "maxOpen": "6000000000000000000",
           "minOrder": "10000000000000000"
         },
         "buy": {
-          "maxOrder": "2000000000",
-          "maxOpen": "20000000000",
+          "maxOrder": "900000000",
+          "maxOpen": "3600000000",
           "minOrder": "5000000"
         }
       }
@@ -169,10 +169,10 @@
     "contractId": "veilstop-agent-tee-fe2d65.testnet",
     "ownerId": "mistline-owner-a34c6c.testnet",
     "evmAddress": "0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93",
-    "orderPublicKey": "0x9baa5dd1a8f181c652127061b19bdb321fa1176478d19be324e8429dd54d536b",
+    "orderPublicKey": "0x94636af06c94c6c70fbe58ac37f9cda3fadda2764e65fcae40de9a0b9a5d5612",
     "wasmHash": "3tDJsHNk9iby2N76hMZzhuL1dC6ib4MV8QPrnjak3pED",
-    "image": "docker.io/veils26/veilstop-agent@sha256:03867c2db35f3380e518d814db8cc98bf0f309267abd0b33404a46c7e4306533",
-    "composeHash": "e0ff6ccab58ce6b86f09b114560864c9931a3dcf3027706b3362201902a2f8b5",
+    "image": "docker.io/veils26/veilstop-agent@sha256:327db7608a502ca7b36d3d8f93954d3f3bb636d29bfe740e70b1435574141e14",
+    "composeHash": "350c2288fd739c537d66a2a4de6d1dfc0ee62b5bfa29673a91a75c3cc3ec0737",
     "dstackVersion": "0.5.15",
     "instanceType": "tdx.small",
     "measurements": {
@@ -183,7 +183,7 @@
         "rtmr2": "255b32bf5ea23ac7f1d2b94926a500abb532d6f640d26dd5c07eff7011bac2f271420a433a4c0041cad889009296ffae"
       },
       "key_provider_event_digest": "1de9cfa982eab350c1c6719fed6f35f9be554d202c26d354e498b0b9e6ad2e6e1e02df3abfa85bd8113c9ea219c16deb",
-      "app_compose_hash_payload": "e0ff6ccab58ce6b86f09b114560864c9931a3dcf3027706b3362201902a2f8b5"
+      "app_compose_hash_payload": "350c2288fd739c537d66a2a4de6d1dfc0ee62b5bfa29673a91a75c3cc3ec0737"
     },
     "deletedCvms": [
       "b3c8febe-c943-4270-8776-60525a271f54",
@@ -195,21 +195,59 @@
       "023ca6ac-4646-44a4-bfde-763bf1ffe0d7",
       "a5ed4950-6249-4f36-a027-09a81122effb",
       "4d541400-f222-46ac-8882-2ca32de1f029",
-      "216853cf-cb85-423c-ad8d-4ac6b77af0fd"
+      "216853cf-cb85-423c-ad8d-4ac6b77af0fd",
+      "8bdb397f-1203-4683-8359-6c25473e3387",
+      "2b4786e0-62c6-479a-acc0-175a2c5f8f72",
+      "0a14f3b4-1abc-4aa8-8e35-eccf4b09c9f6"
     ],
-    "phala": {
-      "vmUuid": "8bdb397f-1203-4683-8359-6c25473e3387",
-      "appId": "041d5f986fe571ae54ca5298418fee04d4900108",
-      "composeHash": "e0ff6ccab58ce6b86f09b114560864c9931a3dcf3027706b3362201902a2f8b5",
+    "contractCodeHash": "GwqAfEBuNVVD3bPUemZu7Fu1v12DPBJqEWCwRMB5coey",
+    "orderKeyVersion": 2,
+    "mpcCkdPublicKey": "bls12381g2:xeYho48G2Sr9oJz4gw9sLGZGspeeKpHZvMDAwWvoNTRnVMFJH96GxX98TT2MRhTtsot1wcGR1Ti2Xh8PCsbYJ2enbLNdJXDvTYSK8aTE3nJ5NZXU7Kt1F6mFtReWs5pR4kj",
+    "reproduced": {
+      "dstackVersion": "0.5.15",
+      "instanceType": "tdx.small",
+      "cpu": 1,
+      "memory": "2G",
+      "osImageUrl": "https://github.com/Dstack-TEE/meta-dstack/releases/download/v0.5.15/dstack-0.5.15.tar.gz",
+      "osImageSha256": "6f74f48f6d7aaf6fd17b952cd556f6709a70a5eb5c36086e3478b9bafa723a52",
       "osImageHash": "4597735f1a38ad8ec9f781356b88737fc052062deb7c9aaa4be89bf1b35643ca",
-      "dashboard": "https://cloud.phala.network/dashboard/cvms/8bdb397f-1203-4683-8359-6c25473e3387"
+      "dstackMr": {
+        "repo": "https://github.com/Dstack-TEE/dstack.git",
+        "tag": "v0.5.15",
+        "commit": "95f2351ad6cb9419569c7f59ffac02b7e6d2cbc5"
+      },
+      "rustImage": "rust:1.92.0-bookworm@sha256:e90e846de4124376164ddfbaab4b0774c7bdeef5e738866295e5a90a34a307a2",
+      "verifierImage": "dstacktee/dstack-verifier:0.5.11@sha256:06a20b777e59196c7f54b0cd02ffe567df6d05ae39a0b2fea9cb0642fb23c1fd",
+      "flags": [
+        "--two-pass-add-pages",
+        "true",
+        "--pic",
+        "true"
+      ],
+      "rtmrs": {
+        "mrtd": "20038376b145055508e1a8538a864857e8180f989ea8aac4954d432c494872aa48e6946b381fe6bb28d8b9e703ed65d3",
+        "rtmr0": "68102e7b524af310f7b7d426ce75481e36c40f5d513a9009c046e9d37e31551f0134d954b496a3357fd61d03f07ffe96",
+        "rtmr1": "786417fa26b5d90d1289025506055e511ff09fd608f4727bb3cf159279a52af23117b6248024d0b186aceabebf6f86ec",
+        "rtmr2": "255b32bf5ea23ac7f1d2b94926a500abb532d6f640d26dd5c07eff7011bac2f271420a433a4c0041cad889009296ffae"
+      },
+      "at": "2026-12-03T01:01:04.777Z"
+    },
+    "phala": {
+      "vmUuid": "c2265763-17f0-41f1-b3f0-51fe6ed8d31e",
+      "appId": "9a138db2df0becea9ae04f64edadf0dd7005b42a",
+      "composeHash": "350c2288fd739c537d66a2a4de6d1dfc0ee62b5bfa29673a91a75c3cc3ec0737",
+      "osImageHash": "4597735f1a38ad8ec9f781356b88737fc052062deb7c9aaa4be89bf1b35643ca",
+      "dashboard": "https://cloud.phala.network/dashboard/cvms/c2265763-17f0-41f1-b3f0-51fe6ed8d31e",
+      "statusUrl": "https://9a138db2df0becea9ae04f64edadf0dd7005b42a-3140.dstack-pha1-prod5.phala.network/status"
     }
   },
   "escrowV4": "0x9936175d7c6df75e019b32056013580ecd0439f7",
   "escrowV4Block": "159298798",
   "escrowV5": "0x6c3443bd5f56709fb50c9e9d310881fef78e0640",
   "escrowV5Block": "159350307",
-  "escrow": "0xdd8edc8dd0ab6de9fac66cc8e2eb19ee9cc87ffb",
-  "escrowBlock": "159966373",
-  "seedOperator": "0x1d9b5df35bd42da96677dca5f67ac1da1f47aba3"
+  "escrowV6": "0xdd8edc8dd0ab6de9fac66cc8e2eb19ee9cc87ffb",
+  "escrowV6Block": "159966373",
+  "seedOperator": "0x1d9b5df35bd42da96677dca5f67ac1da1f47aba3",
+  "escrow": "0x6fec7a7e0c5f8d3827fa21bf556792a7c7e4e2a8",
+  "escrowBlock": "160079140"
 }

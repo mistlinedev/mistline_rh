@@ -7,10 +7,12 @@
   "scripts": {
     "sync": "node scripts/sync-data.mjs",
     "dev": "next dev --port 3150",
+    "prebuild": "node scripts/check-rpc.mjs",
     "build": "next build && node scripts/flatten-segments.mjs",
+    "check-rpc": "node scripts/check-rpc.mjs",
     "test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "deploy": "npm run build && node scripts/leak-check.mjs && wrangler pages deploy out --project-name mistline --branch master --commit-dirty=true"
+    "deploy": "npm run build && node scripts/leak-check.mjs && node scripts/check-upload-ready.mjs && wrangler pages deploy out --project-name mistline --branch master --commit-dirty=true"
   },
   "dependencies": {
     "@nearai/inference-sdk": "0.3.0",

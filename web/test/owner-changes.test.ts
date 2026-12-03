@@ -21,3 +21,21 @@ test("the change delay reads in its largest whole unit", () => {
   assert.equal(formatDelay(30n * 86_400n), "30 days");
   assert.equal(formatDelay(90n), "90 seconds");
 });
+
+test("changedFields lists what a queued market change would alter, addresses compared without case", async () => {
+  const { changedFields, changeIsLive } = await import("../src/lib/owner-changes.ts");
+  const now = {
+    feed: "0x50d0418cf2863d393cc50cf144d0cd4e28082bdf",
+    pool: "0x99167E95c3F7338182CDB5ea629fAbcF7456bc01",
+    maxStaleness: 21_600,
+    maxDeviationBps: 500,
+    maxSlippageBps: 500,
+    checkOraclePaused: true,
+  } as const;
+  assert.deepEqual(changedFields(now, { ...now, feed: "0x50D0418CF2863D393CC50CF144D0CD4E28082BDF" }), [], "same feed in another case");
+  assert.deepEqual(changedFields(now, { ...now, checkOraclePaused: false }), ["checkOraclePaused"], "the pause check alone is a change");
+  assert.deepEqual(changedFields(now, { ...now, pool: "0x0000000000000000000000000000000000000001", maxSlippageBps: 300 }), ["pool", "maxSlippageBps"]);
+  assert.equal(changeIsLive(1_000n, 999n, WEEK), true);
+  assert.equal(changeIsLive(1_000n, 1_000n + WEEK, WEEK), true);
+  assert.equal(changeIsLive(1_000n, 1_001n + WEEK, WEEK), false);
+});

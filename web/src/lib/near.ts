@@ -2,7 +2,7 @@
 // measurement approvals. Every RPC URL answers CORS, and the call moves on to the next URL on a
 // rate limit or outage.
 import { deployment, type TeeMeasurements } from "./deployment.ts";
-import { checkedOrderKey } from "./order-key.ts";
+import { checkedOrderKey, checkedOrderKeyVersion } from "./order-key.ts";
 
 const RPC_URLS = ["https://rpc.testnet.fastnear.com", "https://archival-rpc.testnet.fastnear.com", "https://rpc.testnet.near.org"];
 const ARCHIVAL = "https://archival-rpc.testnet.fastnear.com";
@@ -63,8 +63,12 @@ export interface AgentView {
 export const getContractInfo = () => view<ContractInfo>("get_contract_info");
 /** The live order key, checked against the key pinned at sync time. Throws when the two differ. */
 export const getOrderPublicKey = async () => checkedOrderKey(await view<string | null>("get_order_public_key"), deployment.tee.orderPublicKey);
+/** The current order key version (audit F-08), checked against the version pinned at sync time. */
+export const getOrderKeyVersion = async () => checkedOrderKeyVersion(await view<number>("get_order_key_version"), deployment.tee.orderKeyVersion);
 export const getApprovedMeasurements = () => view<TeeMeasurements[]>("get_approved_measurements", {});
 export const getAgents = () => view<AgentView[]>("get_agents", {});
+/** The MPC network's CKD domain key (domain 2), read live from the MPC contract (MAINNET.md M2). */
+export const getMpcCkdKey = () => view<string>("public_key", { domain_id: 2 }, deployment.near.mpcContractId);
 export const getSignatureBudget = () => view<{ window_start_ms: string; used: number; max: number }>("get_signature_budget");
 
 export interface MeasurementEvent {

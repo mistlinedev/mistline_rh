@@ -8,7 +8,7 @@ import { Executor } from "../src/executor.ts";
 import { FeedHistory, type FeedReader, type Round } from "../src/feed-history.ts";
 import { TriggerLoop } from "../src/loop.ts";
 import { OrderBook } from "../src/orderbook.ts";
-import { agentKey, ANCHOR, CHAIN_ID, ESCROW, FakeReader, fakeSigner, FEED, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
+import { agentKey, v1Key, ANCHOR, CHAIN_ID, ESCROW, FakeReader, fakeSigner, FEED, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
 
 const trailLeg = { commitment: zeroHash, params: { kind: 2 as const, triggerPrice: 0n, slippageBps: 100, trailBps: 500 }, salt: zeroHash };
 const stopLeg = { commitment: zeroHash, params: { kind: 0 as const, triggerPrice: 350_00000000n, slippageBps: 100, trailBps: 0 }, salt: zeroHash };
@@ -150,10 +150,12 @@ test("a phase change keeps the old phase, read to its end, for orders created be
   const fresh = new FeedHistory(FEED, feed);
   await fresh.sync(50n);
   assert.deepEqual(fresh.peak(anchor(p1 + 1n, 50n)), { roundId: p2 + 1n, price: 380_00000000n });
-  // Once every open order is younger than phase 2's first round, the old phase is dropped.
+  // Once every open order is younger than the old phase's rounds, it keeps only its last round: phases
+  // can overlap in time, so an order created just before the switch may still name it as start round.
   feed.rounds_.push(...path(p2 + 1n, [[390, 400]]));
   await h.sync(350n);
-  assert.equal(h.size, 2);
+  assert.equal(h.size, 3);
+  assert.deepEqual(h.peak(anchor(p1 + 3n, 260n)), { roundId: p1 + 3n, price: 650_00000000n });
   assert.deepEqual(h.peak(anchor(p2 + 1n, 350n)), { roundId: p2 + 2n, price: 390_00000000n });
 });
 
@@ -202,7 +204,7 @@ test("the executor calls executeTrailing with the peak round and refuses without
 test("end to end on fakes: an encrypted trailing stop follows the peak and fills once", async () => {
   const reader = new FakeReader();
   const store = new MemoryStore();
-  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: (await agentKey()).pair.privateKey });
+  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: v1Key((await agentKey()).pair.privateKey) });
   const sent: Hex[] = [];
   const executor = new Executor({
     client: {
@@ -244,7 +246,7 @@ test("end to end on fakes: an encrypted trailing stop follows the peak and fills
 test("the history window follows the oldest open order of any kind", async () => {
   const reader = new FakeReader();
   const store = new MemoryStore();
-  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: (await agentKey()).pair.privateKey });
+  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: v1Key((await agentKey()).pair.privateKey) });
   const executor = new Executor({ client: {} as never, from: OWNER, escrow: ESCROW, ...fakeSigner(async () => zeroHash) });
   const loop = new TriggerLoop({ book, reader, executor, tokens: [TOKEN], sessionOpen: () => true, nowSec: async () => 1n, log: () => {} });
   for (let i = 0; i < 30; i++) reader.push(390_00000000n, 200n + BigInt(i) * 10n);
@@ -253,7 +255,7 @@ test("the history window follows the oldest open order of any kind", async () =>
     const r = new FakeReader();
     r.feedRounds = reader.feedRounds;
     r.market = reader.market;
-    const b = new OrderBook({ reader: r, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: (await agentKey()).pair.privateKey });
+    const b = new OrderBook({ reader: r, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: v1Key((await agentKey()).pair.privateKey) });
     const l = new TriggerLoop({ book: b, reader: r, executor, tokens: [TOKEN], sessionOpen: () => true, nowSec: async () => 1n, log: () => {} });
     await placeOrder(r, store, legs, { createdAt: 250n });
     await l.tick();

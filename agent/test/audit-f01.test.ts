@@ -11,7 +11,7 @@ import type { TrackedOrder } from "../src/decide.ts";
 import { Executor } from "../src/executor.ts";
 import { OrderBook } from "../src/orderbook.ts";
 import { TriggerLoop } from "../src/loop.ts";
-import { agentKey, ANCHOR, CHAIN_ID, ESCROW, FakeReader, MemoryStore, OWNER, placeOrder, TOKEN, USD } from "./fixtures.ts";
+import { agentKey, v1Key, ANCHOR, CHAIN_ID, ESCROW, FakeReader, MemoryStore, OWNER, placeOrder, TOKEN, USD } from "./fixtures.ts";
 
 const MAX_SIGNATURES_PER_HOUR = 120;
 const HOUR_MS = 3_600_000;
@@ -46,7 +46,7 @@ async function world() {
   const reader = new FakeReader();
   const store = new MemoryStore();
   const state = { clock: 100 * HOUR_MS, filled: [] as bigint[], signs: 0, refused: 0, onFill: (_id: bigint) => {} };
-  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: (await agentKey()).pair.privateKey, now: () => state.clock });
+  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: v1Key((await agentKey()).pair.privateKey), now: () => state.clock });
   const budget = new SignatureBudget();
   const executor = new Executor({
     client: {

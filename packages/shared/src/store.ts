@@ -1,6 +1,6 @@
 import { getAddress, isAddress, isHex, type Address, type Hex } from "viem";
 
-import type { OrderEnvelope } from "./encryption.ts";
+import { envelopeKeyVersion, type OrderEnvelope } from "./encryption.ts";
 
 /**
  * One uploaded ciphertext. Rows are keyed by commitment, not by order ID, because the browser
@@ -44,6 +44,7 @@ export function parseEnvelopeRow(value: unknown): EnvelopeRow {
   if (!envelope || typeof envelope !== "object") throw new Error("bad envelope");
   if (typeof envelope.enc !== "string" || !isHex(envelope.enc, { strict: true })) throw new Error("bad envelope enc");
   if (typeof envelope.ct !== "string" || !isHex(envelope.ct, { strict: true })) throw new Error("bad envelope ct");
+  if (envelope.kv !== undefined) envelopeKeyVersion(envelope as { kv?: number });
   return {
     chainId: row.chainId as number,
     escrow: getAddress(row.escrow),
@@ -51,6 +52,65 @@ export function parseEnvelopeRow(value: unknown): EnvelopeRow {
     commitment: row.commitment.toLowerCase() as Hex,
     envelope: envelope as unknown as OrderEnvelope,
   };
+}
+
+export interface HttpUploaderOptions {
+  /** The site's upload Function, for example https://mistline.tech/api/envelopes or /api/envelopes in the browser. */
+  endpoint: string;
+  /** Sent as the Origin header from Node, where fetch adds none. Browsers set it themselves. */
+  origin?: string;
+  fetch?: typeof fetch;
+}
+
+/**
+ * Uploads through the site's /api/envelopes Pages Function (audit F-12), which checks the row and
+ * counts it per network and per owner before it reaches Supabase. Write only: the agent reads with
+ * SupabaseOrderStore and the service role key, exactly as before.
+ */
+export class HttpEnvelopeUploader implements OrderStore {
+  readonly #endpoint: string;
+  readonly #origin: string | undefined;
+  readonly #fetch: typeof fetch;
+
+  constructor(options: HttpUploaderOptions) {
+    this.#endpoint = options.endpoint;
+    this.#origin = options.origin;
+    this.#fetch = options.fetch ?? globalThis.fetch.bind(globalThis);
+  }
+
+  async put(row: EnvelopeRow): Promise<void> {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (this.#origin) headers.Origin = this.#origin;
+    const res = await this.#fetch(this.#endpoint, {
+      method: "POST",
+      headers,
+      credentials: "same-origin",
+      body: JSON.stringify({
+        chainId: row.chainId,
+        escrow: row.escrow.toLowerCase(),
+        owner: row.owner.toLowerCase(),
+        commitment: row.commitment.toLowerCase(),
+        envelope: row.envelope,
+      }),
+    });
+    if (res.ok) return;
+    let message = "";
+    try {
+      const body = (await res.json()) as { error?: { message?: unknown } };
+      if (typeof body?.error?.message === "string") message = body.error.message.slice(0, 200);
+    } catch {
+      // Not our Function's JSON, keep the status only.
+    }
+    throw new Error(`Envelope upload failed with HTTP ${res.status}${message ? `: ${message}` : ""}`);
+  }
+
+  async byCommitments(): Promise<EnvelopeRow[]> {
+    throw new Error("HttpEnvelopeUploader is write only");
+  }
+
+  async byCommitmentsBatch(): Promise<EnvelopeRow[]> {
+    throw new Error("HttpEnvelopeUploader is write only");
+  }
 }
 
 export interface SupabaseStoreOptions {

@@ -5,7 +5,7 @@
 //   npm run transfer -- <to> <token address> <amount>
 import { encodeFunctionData, erc20Abi, formatEther, isAddress, parseEther, parseUnits, type Address } from "viem";
 
-import { createAgent, ensureRegistered } from "../src/agent.ts";
+import { createAgent, createFunding, ensureRegistered } from "../src/agent.ts";
 import { agentEvmAddress, publicClient, signAndSend } from "../src/evm.ts";
 
 const [to, asset, amount] = process.argv.slice(2);
@@ -15,7 +15,7 @@ if (!to || !isAddress(to) || !asset || !amount) {
 }
 
 const agent = await createAgent();
-await ensureRegistered(agent);
+await ensureRegistered(agent, createFunding(agent));
 const from = await agentEvmAddress();
 
 let hash;

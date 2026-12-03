@@ -5,5 +5,5 @@ export const dynamic = "force-static";
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mistline.tech";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return ["/", "/app/", "/docs/", "/verify/"].map((path) => ({ url: new URL(path, siteUrl).toString() }));
+  return ["/", "/app/", "/docs/", "/verify/", "/terms/", "/privacy/"].map((path) => ({ url: new URL(path, siteUrl).toString() }));
 }

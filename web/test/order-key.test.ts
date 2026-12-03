@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { checkedOrderKey, ORDER_KEY_MISMATCH } from "../src/lib/order-key.ts";
+import { checkedOrderKey, checkedOrderKeyVersion, ORDER_KEY_MISMATCH } from "../src/lib/order-key.ts";
 
 const PINNED = "0x9baa5dd1a8f181c652127061b19bdb321fa1176478d19be324e8429dd54d536b";
 const OTHER = "0x" + "11".repeat(32);
@@ -31,4 +31,12 @@ test("the generated deployment pins the same key as the deployment file", () => 
   const source = JSON.parse(readFileSync(new URL("../../deployments/robinhood-testnet.json", import.meta.url), "utf8"));
   assert.match(generated.tee.orderPublicKey, /^0x[0-9a-f]{64}$/);
   assert.equal(generated.tee.orderPublicKey, source.agentTee.orderPublicKey.toLowerCase());
+});
+
+test("audit F-08: the live order key version must match the pinned one", () => {
+  assert.equal(checkedOrderKeyVersion(1, 1), 1);
+  assert.equal(checkedOrderKeyVersion(2, undefined), 2);
+  // A rotation after the site was built: nothing is sealed until the site is synced again.
+  assert.throws(() => checkedOrderKeyVersion(2, 1), { message: ORDER_KEY_MISMATCH });
+  for (const bad of [0, 1.5, "1", null]) assert.throws(() => checkedOrderKeyVersion(bad, undefined), { message: ORDER_KEY_MISMATCH });
 });

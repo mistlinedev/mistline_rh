@@ -243,6 +243,8 @@ contract VeilstopEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     event MarketUpdated(address indexed token, MarketConfig config);
     /// @notice Emitted when a market is disabled.
     event MarketDisabled(address indexed token);
+    /// @notice Emitted when a disabled market is enabled again on its stored configuration.
+    event MarketEnabled(address indexed token);
     /// @notice Emitted when the owner sets the exposure limits of a market.
     event CapsUpdated(address indexed token, SideCaps sell, SideCaps buy);
     /// @notice Emitted when a change to an existing market is queued. It can be applied from `readyAt`.
@@ -289,6 +291,9 @@ contract VeilstopEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     /// @notice setMarket was called for a token whose market already exists. Use queueMarket.
     /// @param token Stock Token address.
     error MarketAlreadySet(address token);
+    /// @notice enableMarket was called for a market that is already enabled.
+    /// @param token Stock Token address.
+    error MarketAlreadyEnabled(address token);
     /// @notice Nothing is queued to apply or cancel.
     error NoPendingChange();
     /// @notice The queued change is still waiting.
@@ -440,11 +445,12 @@ contract VeilstopEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     /// @notice Executes a trailing stop leg by revealing its parameters and naming its peak round.
     /// Only the agent may call it.
     /// @dev Same checks as execute, with the trigger replaced by the trail check: the fresh Chainlink price
-    /// must be at least trailBps below the price of `peakRoundId`, a round of the market's feed whose id is
-    /// at least the order's startRound (the latest round when the order was created). A sale therefore
-    /// happens only if the true peak since creation, which is at least that round's price, has been left
-    /// behind by the trail. The agent names the highest such round it knows. If the market moved to
-    /// another feed after creation, only rounds published after the creation second count.
+    /// must be at least trailBps below the price of `peakRoundId`, a round of the market's feed published
+    /// since the order was created: in the phase of the order's startRound (the latest round at creation)
+    /// a round whose id is at least startRound, in a later phase or on a feed the market moved to after
+    /// creation a round published after the creation second. A sale therefore happens only if the true
+    /// peak since creation, which is at least that round's price, has been left behind by the trail. The
+    /// agent names the highest such round it knows.
     /// @param orderId Order to execute.
     /// @param params Revealed private parameters of one leg, kind KIND_TRAILING_STOP.
     /// @param salt Salt used in the commitment.
@@ -630,13 +636,27 @@ contract VeilstopEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         emit CapsUpdated(token, sell, buy);
     }
 
-    /// @notice Disables a market at once. New orders and executions stop, cancels keep working. Enabling
-    /// it again goes through queueMarket.
+    /// @notice Disables a market at once. New orders and executions stop, cancels keep working. enableMarket
+    /// turns the same configuration back on, a different one goes through queueMarket.
     /// @param token Stock Token address.
     function disableMarket(address token) external onlyOwner {
         if (!_markets[token].enabled) revert MarketNotEnabled(token);
         _markets[token].enabled = false;
         emit MarketDisabled(token);
+    }
+
+    /// @notice Enables a disabled market again on the configuration it already had, with no wait.
+    /// @dev The stored feed, pool and limits were already in force before the disable, so turning them
+    /// back on brings no new price source and gives the owner nothing that pause and unpause do not.
+    /// Without it, undoing a short disable would take changeDelay and push owners towards pause, which
+    /// stops every market. A queued change stays queued and still waits.
+    /// @param token Stock Token address. Its market must exist and be disabled.
+    function enableMarket(address token) external onlyOwner {
+        MarketConfig storage market = _markets[token];
+        if (market.feed == address(0)) revert MarketNotEnabled(token);
+        if (market.enabled) revert MarketAlreadyEnabled(token);
+        market.enabled = true;
+        emit MarketEnabled(token);
     }
 
     /// @notice Stops order creation and execution. Cancels keep working.
@@ -954,12 +974,16 @@ contract VeilstopEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         }
     }
 
-    /// @dev Price of a feed round that may serve as a trailing stop's peak. On the feed the order was
-    /// created against, a round counts when its id is at least startRound, the latest round at creation:
-    /// round ids only grow, across Chainlink phase changes too, so these are exactly the prices since
-    /// creation. On any other feed (the market moved to it after creation) a round counts only when it was
-    /// published after the creation second. Unknown rounds either revert in the feed or return zeros, and
-    /// both are rejected.
+    /// @dev Price of a feed round that may serve as a trailing stop's peak. A Chainlink proxy round id
+    /// carries the phase (one aggregator) in its top 16 bits, and only inside one phase do ids follow
+    /// publication order. So on the feed the order was created against, a round of the same phase as
+    /// startRound (the latest round at creation) counts when its id is at least startRound, which is exact
+    /// even for rounds sharing the creation second. A round of an earlier phase never counts. A round of
+    /// a later phase counts only when it was published after the creation second, because a new
+    /// aggregator can hold rounds from before it was confirmed, and a rollback gives an old aggregator's
+    /// whole history a new, higher phase. On any other feed (the market moved to it after creation) the
+    /// same time rule applies. Unknown rounds either revert in the feed or return zeros, and both are
+    /// rejected.
     function _peakPrice(address feed, address startFeed, uint80 startRound, uint64 createdAt, uint80 roundId)
         internal
         view
@@ -967,9 +991,9 @@ contract VeilstopEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     {
         (, int256 answer,, uint256 updatedAt,) = IAggregatorV3(feed).getRoundData(roundId);
         if (answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp) revert InvalidPeakRound(roundId);
-        if (feed == startFeed) {
+        if (feed == startFeed && roundId >> 64 == startRound >> 64) {
             if (roundId < startRound) revert InvalidPeakRound(roundId);
-        } else if (updatedAt <= createdAt) {
+        } else if ((feed == startFeed && roundId < startRound) || updatedAt <= createdAt) {
             revert InvalidPeakRound(roundId);
         }
         // casting to 'uint256' is safe because answer is positive

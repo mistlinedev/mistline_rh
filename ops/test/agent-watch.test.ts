@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 
 import {
   decide,
+  DEFAULT_HISTORY_LOADING_MS,
   DEFAULT_STALE_TICK_MS,
   EXPIRY_WARNING_MS,
   FAILURE_ALERT_RUNS,
+  historyLoadingMs,
   INITIAL_STATE,
   parseLiveStatus,
   parseState,
@@ -195,4 +197,69 @@ test("STALE_TICK_SECONDS defaults to 180 and refuses nonsense", () => {
   assert.equal(staleTickMs("300"), 300_000);
   assert.throws(() => staleTickMs("abc"), /STALE_TICK_SECONDS/);
   assert.throws(() => staleTickMs("0"), /STALE_TICK_SECONDS/);
+});
+
+// V6-02 recommendation 3: open orders that wait on their market's feed history.
+
+test("V6-02: orders waiting on their feed history alert once past the threshold and once when it clears", () => {
+  const getAgents = [agent(5 * DAY)];
+  const tick = (loading: number | undefined, at: number) => live({ lastTickAtMs: at - 2_000, ...(loading === undefined ? {} : { historyLoading: loading }) });
+  let watch: WatchState = { status: "online", failures: 0 };
+  const sent: { at: number; text: string }[] = [];
+  // A restart backfill that clears in under ten minutes sends nothing.
+  for (const [n, t] of [[2, 0], [1, 5], [0, 10]] as const) {
+    const r = decide(watch, getAgents, NOW + t * 60_000, tick(n, NOW + t * 60_000));
+    watch = r.state;
+    if (r.message) sent.push({ at: t, text: r.message });
+  }
+  assert.equal(sent.length, 0);
+  assert.equal(watch.loadingSinceMs, undefined);
+  // A stuck history: one order waits from t=20 on.
+  for (let t = 20; t <= 80; t += 5) {
+    const r = decide(watch, getAgents, NOW + t * 60_000, tick(1, NOW + t * 60_000));
+    watch = r.state;
+    if (r.message) sent.push({ at: t, text: r.message });
+  }
+  assert.equal(sent.length, 1, "sent once");
+  assert.equal(sent[0].at, 30, "the first run ten minutes after it was first seen");
+  assert.equal(sent[0].text, 'Mistline watch: 1 open order has waited on the feed history of its market for 10 min. A trailing stop there cannot fire meanwhile. Check the agent log for "Feed history for" lines.');
+  assert.equal(watch.status, "online", "a waiting order does not make the agent offline");
+  // A failed fetch and an agent from before the count keep the wait as it was.
+  let r = decide(watch, getAgents, NOW + 85 * 60_000, live(undefined));
+  assert.equal(r.message, undefined);
+  assert.equal(r.state.loadingSinceMs, NOW + 20 * 60_000);
+  assert.equal(r.state.loadingAlerted, true);
+  r = decide(r.state, getAgents, NOW + 90 * 60_000, tick(undefined, NOW + 90 * 60_000));
+  assert.equal(r.message, undefined);
+  assert.equal(r.state.loadingAlerted, true);
+  r = decide(r.state, getAgents, NOW + 95 * 60_000, tick(0, NOW + 95 * 60_000));
+  assert.equal(r.message, "Mistline watch: no open order waits on its feed history any more, after 75 min.");
+  assert.equal(r.state.loadingSinceMs, undefined);
+  assert.equal(r.state.loadingAlerted, undefined);
+  assert.equal(decide(r.state, getAgents, NOW + 100 * 60_000, tick(0, NOW + 100 * 60_000)).message, undefined, "the clear is sent once");
+});
+
+test("V6-02: the threshold is configurable and the count reads from /status", () => {
+  const getAgents = [agent(5 * DAY)];
+  const check = (loading: number, at: number) => ({ status: { lastTickAtMs: at, historyLoading: loading }, staleTickMs: DEFAULT_STALE_TICK_MS, historyLoadingMs: 30 * 60_000 });
+  let r = decide({ status: "online", failures: 0 }, getAgents, NOW, check(3, NOW));
+  r = decide(r.state, getAgents, NOW + 25 * 60_000, check(3, NOW + 25 * 60_000));
+  assert.equal(r.message, undefined, "under the 30 minute threshold");
+  r = decide(r.state, getAgents, NOW + 30 * 60_000, check(2, NOW + 30 * 60_000));
+  assert.match(r.message ?? "", /^Mistline watch: 2 open orders have waited on the feed history of their markets for 30 min\./);
+  assert.equal(DEFAULT_HISTORY_LOADING_MS, 600_000);
+  assert.equal(historyLoadingMs(undefined), 600_000);
+  assert.equal(historyLoadingMs("15"), 900_000);
+  assert.throws(() => historyLoadingMs("-1"), /HISTORY_LOADING_MINUTES/);
+  assert.deepEqual(parseLiveStatus({ triggerLoop: { lastTickAt: NOW, historyLoading: 4 } }), { lastTickAtMs: NOW, historyLoading: 4 });
+  assert.deepEqual(parseLiveStatus({ triggerLoop: { lastTickAt: NOW, historyLoading: -1 } }), { lastTickAtMs: NOW }, "nonsense is ignored");
+  assert.deepEqual(parseLiveStatus({ triggerLoop: { lastTickAt: NOW, historyLoading: "2" } }), { lastTickAtMs: NOW });
+});
+
+test("the saved state keeps the history wait and the M3 checks", () => {
+  const saved = { status: "online", failures: 0, loadingSinceMs: 5, loadingAlerted: true, checks: { agentEthLow: true, staleFeeds: ["TSLA"] } };
+  assert.deepEqual(parseState(JSON.stringify(saved)), saved);
+  assert.deepEqual(parseState(JSON.stringify({ status: "online", failures: 0, loadingSinceMs: "x", loadingAlerted: 1, checks: 3 })), { status: "online", failures: 0 });
+  // decide carries the checks through untouched.
+  assert.deepEqual(decide(parseState(JSON.stringify(saved)), [agent(5 * DAY)], NOW).state.checks, saved.checks);
 });

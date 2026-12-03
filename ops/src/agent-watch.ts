@@ -5,7 +5,12 @@
 // alone proves nothing: the contract checks an agent only when that agent calls it, so a dead CVM
 // stays listed until its attestation runs out (audit F-05). The watch alerts on a change between
 // online and offline, once when the last valid attestation is about to run out, once after a run of
-// failed NEAR reads and once per new trigger loop error, never on every run.
+// failed NEAR reads and once per new trigger loop error, never on every run. When /status reports
+// open orders that wait on their market's feed history (audit V6-02), the watch alerts once that
+// has lasted longer than a threshold and once when it clears. The balance and feed checks of M3
+// live in src/watch-checks.ts and keep their state under `checks`.
+
+import { parseChecksState, type ChecksState } from "./watch-checks.ts";
 
 export type WatchStatus = "online" | "offline" | "unknown";
 
@@ -19,6 +24,12 @@ export interface WatchState {
   statusFailures?: number;
   /** The trigger loop error that was last alerted, so the same error is sent once. */
   lastError?: string;
+  /** First run that saw open orders waiting on their feed history, cleared when none wait. */
+  loadingSinceMs?: number;
+  /** True once that wait was alerted, so the clear is sent once too. */
+  loadingAlerted?: boolean;
+  /** State of the M3 checks (src/watch-checks.ts). */
+  checks?: ChecksState;
 }
 
 export interface AgentEntry {
@@ -35,6 +46,8 @@ export interface LiveStatus {
   lastError?: string;
   /** When the agent process started, used as a grace period before its first tick. */
   startedAtMs?: number;
+  /** Open orders that wait on their market's round history, absent on an agent from before the count. */
+  historyLoading?: number;
 }
 
 export interface LiveCheck {
@@ -42,6 +55,8 @@ export interface LiveCheck {
   status: LiveStatus | undefined;
   /** A last tick older than this counts as a stalled agent. */
   staleTickMs: number;
+  /** Orders may wait on their feed history this long before the watch alerts. Default DEFAULT_HISTORY_LOADING_MS. */
+  historyLoadingMs?: number;
 }
 
 /** "off" when no status URL is set, "unsure" after a single failed fetch. */
@@ -69,6 +84,8 @@ export const FAILURE_ALERT_RUNS = 3;
 export const STATUS_FAILURE_RUNS = 2;
 /** Default for STALE_TICK_SECONDS: a last tick older than this means the trigger loop is stalled. */
 export const DEFAULT_STALE_TICK_MS = 180_000;
+/** Default for HISTORY_LOADING_MINUTES. A fresh agent walks back 2,000 rounds per 5 second tick, so a healthy load is done well within it. */
+export const DEFAULT_HISTORY_LOADING_MS = 600_000;
 
 const formatUtc = (ms: number) => new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 
@@ -124,6 +141,7 @@ export function decide(prev: WatchState, agents: readonly AgentEntry[] | undefin
     registry === "down" || liveView.verdict === "down" ? "offline" : registry === "ok" && liveOk ? "online" : prev.status;
 
   const state: WatchState = { status, failures, warnedUntilMs: prev.warnedUntilMs, statusFailures };
+  if (prev.checks) state.checks = prev.checks;
   // A failed fetch says nothing about the error, so the last alerted one is kept until a good read.
   const lastError = live?.status ? live.status.lastError : prev.lastError;
   if (lastError !== undefined) state.lastError = lastError;
@@ -152,6 +170,26 @@ export function decide(prev: WatchState, agents: readonly AgentEntry[] | undefin
   const newError = live?.status?.lastError;
   if (newError !== undefined && newError !== prev.lastError) {
     lines.push(`Mistline watch: the agent's trigger loop reports an error: ${newError}`);
+  }
+  const loading = live?.status ? live.status.historyLoading : undefined;
+  if (loading === undefined) {
+    // A failed fetch or an older agent says nothing about the wait, so it is kept as it was.
+    if (prev.loadingSinceMs !== undefined) state.loadingSinceMs = prev.loadingSinceMs;
+    if (prev.loadingAlerted) state.loadingAlerted = true;
+  } else if (loading > 0) {
+    const since = prev.loadingSinceMs ?? nowMs;
+    state.loadingSinceMs = since;
+    if (prev.loadingAlerted) state.loadingAlerted = true;
+    else if (nowMs - since >= (live!.historyLoadingMs ?? DEFAULT_HISTORY_LOADING_MS)) {
+      const orders = loading === 1 ? "1 open order has" : `${loading} open orders have`;
+      lines.push(
+        `Mistline watch: ${orders} waited on the feed history of ${loading === 1 ? "its market" : "their markets"} for ${formatAge(nowMs - since)}. A trailing stop there cannot fire meanwhile. Check the agent log for "Feed history for" lines.`,
+      );
+      state.loadingAlerted = true;
+    }
+  } else if (prev.loadingAlerted) {
+    const took = prev.loadingSinceMs === undefined ? "" : `, after ${formatAge(nowMs - prev.loadingSinceMs)}`;
+    lines.push(`Mistline watch: no open order waits on its feed history any more${took}.`);
   }
   return lines.length ? { state, message: lines.join("\n"), live: liveView } : { state, live: liveView };
 }
@@ -188,6 +226,8 @@ export function parseLiveStatus(body: unknown): LiveStatus | undefined {
   if (typeof err === "string" && err.trim()) out.lastError = err.trim().replace(/\s+/g, " ").slice(0, 200);
   const started = toMs(top.startedAt);
   if (started !== undefined) out.startedAtMs = started;
+  const loading = loop.historyLoading;
+  if (typeof loading === "number" && Number.isInteger(loading) && loading >= 0) out.historyLoading = loading;
   return out;
 }
 
@@ -197,6 +237,14 @@ export function staleTickMs(env: string | undefined): number {
   const s = Number(env);
   if (!Number.isFinite(s) || s <= 0) throw new Error(`STALE_TICK_SECONDS must be a positive number of seconds, got ${JSON.stringify(env)}`);
   return s * 1000;
+}
+
+/** HISTORY_LOADING_MINUTES as ms, the default when unset. Throws on a value that is not a positive number. */
+export function historyLoadingMs(env: string | undefined): number {
+  if (env === undefined || env.trim() === "") return DEFAULT_HISTORY_LOADING_MS;
+  const m = Number(env);
+  if (!Number.isFinite(m) || m <= 0) throw new Error(`HISTORY_LOADING_MINUTES must be a positive number of minutes, got ${JSON.stringify(env)}`);
+  return m * 60_000;
 }
 
 /** Reads a saved state, falling back to the initial one on anything malformed. */
@@ -209,6 +257,10 @@ export function parseState(text: string | undefined): WatchState {
     if (typeof s.warnedUntilMs === "number") state.warnedUntilMs = s.warnedUntilMs;
     if (typeof s.statusFailures === "number" && Number.isInteger(s.statusFailures) && s.statusFailures >= 0) state.statusFailures = s.statusFailures;
     if (typeof s.lastError === "string") state.lastError = s.lastError;
+    if (typeof s.loadingSinceMs === "number" && Number.isFinite(s.loadingSinceMs)) state.loadingSinceMs = s.loadingSinceMs;
+    if (s.loadingAlerted === true) state.loadingAlerted = true;
+    const checks = parseChecksState(s.checks);
+    if (checks) state.checks = checks;
     return state;
   } catch {
     return INITIAL_STATE;

@@ -9,7 +9,7 @@
 //   npm run order -- trailfloor <stop usd> <trail percent> <amount> [slippage bps]   (stop-loss floor plus trailing stop)
 //   npm run order -- buydip <trigger usd> <usdg amount> [slippage bps]       (buys at or below the trigger)
 //   npm run order -- buybreakout <trigger usd> <usdg amount> [slippage bps]  (buys at or above the trigger)
-// Every form takes `--market <symbol>` for a market other than TSLA, for example `--market AMZN`.
+// Every form takes `--market <symbol>`, required once the deployment has more than one market, for example `--market AMZN`.
 import { erc20Abi, parseEventLogs, parseUnits, type Hex } from "viem";
 import {
   importPublicKey,
@@ -25,9 +25,9 @@ import {
 } from "@veilstop/shared";
 
 import { agentOrderPublicKey, deployerWallet, loadDeployment, orderStore, publicClient } from "../src/env.ts";
-import { marketArg, pickMarket } from "../src/market-arg.ts";
+import { marketArg, pickMarket, resolveSymbol } from "../src/market-arg.ts";
 
-const { symbol, args } = marketArg(process.argv.slice(2));
+const { symbol: symbolArg, args } = marketArg(process.argv.slice(2));
 const [kind, ...rest] = args;
 const usage =
   "usage: npm run order -- stop|tp <trigger> <amount> [slippage] | bracket <stop> <tp> <amount> [slippage] | trail <percent> <amount> [slippage] | trailfloor <stop> <percent> <amount> [slippage] | buydip|buybreakout <trigger> <usdg> [slippage]";
@@ -72,6 +72,7 @@ if (!amountText) {
 }
 
 const d = await loadDeployment();
+const symbol = resolveSymbol(d.markets, symbolArg);
 const m = pickMarket(d.markets, symbol);
 const wallet = deployerWallet();
 const owner = wallet.account.address;
@@ -82,11 +83,12 @@ const block = await publicClient.getBlock();
 const expiry = block.timestamp + 7n * 86_400n;
 const ctx = { chainId: d.chainId, escrow: d.escrow, owner, token: m.token, amount, expiry };
 
-const agentKey = await importPublicKey(await agentOrderPublicKey());
+const orderKey = await agentOrderPublicKey();
+const agentKey = await importPublicKey(orderKey.publicKey);
 const { store, label } = orderStore();
 const commitments: Hex[] = [];
 for (const params of legs) {
-  const { commitment, envelope } = await sealOrder(agentKey, ctx, params, randomSalt());
+  const { commitment, envelope } = await sealOrder(agentKey, ctx, params, randomSalt(), orderKey.version);
   await store.put({ chainId: d.chainId, escrow: d.escrow, owner, commitment, envelope });
   commitments.push(commitment);
 }

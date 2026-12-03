@@ -1,4 +1,4 @@
-import { kindFitsSide, openOrder, type OrderStore } from "@veilstop/shared";
+import { envelopeKeyVersion, kindFitsSide, openOrder, type OrderStore } from "@veilstop/shared";
 import { zeroHash, type Address, type Hex } from "viem";
 
 import type { LegSecret, MarketView, TrackedOrder } from "./decide.ts";
@@ -47,7 +47,11 @@ export interface OrderBookOptions {
   store: OrderStore;
   chainId: number;
   escrow: Address;
-  orderKey: CryptoKey;
+  /**
+   * The order private key of a version (audit F-08), undefined when the agent has not loaded that
+   * version yet. Envelopes without a version are version 1.
+   */
+  orderKey: (version: number) => CryptoKey | undefined;
   /** First wait between attempts to find a missing ciphertext. */
   keyRetryMs?: number;
   now?: () => number;
@@ -180,7 +184,9 @@ export class OrderBook {
         for (const row of byCommitment.get(commitment) ?? []) {
           if (order.legs.some((l) => l.commitment === row.commitment)) break;
           try {
-            const { params, salt } = await openOrder(this.#o.orderKey, ctx, row.commitment, row.envelope);
+            const key = this.#o.orderKey(envelopeKeyVersion(row.envelope));
+            if (!key) continue;
+            const { params, salt } = await openOrder(key, ctx, row.commitment, row.envelope);
             // A leg whose kind does not fit the order's side can never execute, the escrow reverts it.
             if (!kindFitsSide(params.kind, order.buy)) continue;
             // Nor can a leg above the slippage limit stored with the order, which never changes.

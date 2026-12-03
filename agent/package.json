@@ -13,7 +13,8 @@
     "transfer": "node --experimental-strip-types --no-warnings scripts/transfer.ts",
     "test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "tee": "node --experimental-strip-types --no-warnings scripts/deploy-tee.ts"
+    "tee": "node --experimental-strip-types --no-warnings scripts/deploy-tee.ts",
+    "measurements": "node --experimental-strip-types --no-warnings scripts/measurements.ts"
   },
   "dependencies": {
     "@hono/node-server": "2.0.1",

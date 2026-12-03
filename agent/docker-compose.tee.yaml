@@ -2,10 +2,11 @@
 # change here needs a new approve step. Secrets come in as encrypted Phala env vars.
 services:
   veilstop-agent:
-    image: docker.io/veils26/veilstop-agent@sha256:03867c2db35f3380e518d814db8cc98bf0f309267abd0b33404a46c7e4306533
+    image: docker.io/veils26/veilstop-agent@sha256:327db7608a502ca7b36d3d8f93954d3f3bb636d29bfe740e70b1435574141e14
     platform: linux/amd64
     container_name: veilstop-agent
     restart: unless-stopped
+    stop_grace_period: 60s
     ports:
       - "3140:3140"
     volumes:
@@ -13,6 +14,7 @@ services:
     environment:
       AGENT_CONTRACT_ID: veilstop-agent-tee-fe2d65.testnet
       MPC_CONTRACT_ID: v1.signer-prod.testnet
+      MPC_CKD_PUBLIC_KEY: bls12381g2:xeYho48G2Sr9oJz4gw9sLGZGspeeKpHZvMDAwWvoNTRnVMFJH96GxX98TT2MRhTtsot1wcGR1Ti2Xh8PCsbYJ2enbLNdJXDvTYSK8aTE3nJ5NZXU7Kt1F6mFtReWs5pR4kj
       NEAR_RPC_URL: https://rpc.testnet.near.org,https://rpc.testnet.fastnear.com,https://archival-rpc.testnet.fastnear.com
       ROBINHOOD_RPC_URL: https://rpc.testnet.chain.robinhood.com
       SUPABASE_URL: https://dqnrphqhsuovsozhuhea.supabase.co

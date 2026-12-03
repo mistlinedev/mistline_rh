@@ -6,7 +6,7 @@ import { Executor } from "../src/executor.ts";
 import { FeedHistory, type FeedReader, type Round } from "../src/feed-history.ts";
 import { TriggerLoop } from "../src/loop.ts";
 import { MAX_NEW_PER_SYNC, OrderBook } from "../src/orderbook.ts";
-import { agentKey, ANCHOR, CHAIN_ID, ESCROW, FakeReader, fakeSigner, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
+import { agentKey, v1Key, ANCHOR, CHAIN_ID, ESCROW, FakeReader, fakeSigner, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
 
 // Regressions for the internal audit of 2026-11-29. The audit probes behind them (notes/audit-2026-11-29/probes,
 // git-ignored) showed each problem on the code before the fix.
@@ -17,7 +17,7 @@ const okClient = { simulateContract: async () => ({}), estimateGas: async () => 
 async function setup() {
   const reader = new FakeReader();
   const store = new MemoryStore();
-  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: (await agentKey()).pair.privateKey });
+  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: v1Key((await agentKey()).pair.privateKey) });
   return { reader, store, book };
 }
 
@@ -121,7 +121,7 @@ test("a missing ciphertext is looked up with a growing wait", async () => {
   let now = 0;
   const reader = new FakeReader();
   const store = new MemoryStore();
-  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: (await agentKey()).pair.privateKey, keyRetryMs: 1_000, now: () => now });
+  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: v1Key((await agentKey()).pair.privateKey), keyRetryMs: 1_000, now: () => now });
   await placeOrder(reader, store, [STOP]);
   reader.orders[0].commitmentA = `0x${"cd".repeat(32)}` as Hex;
   let lookups = 0;

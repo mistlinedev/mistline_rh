@@ -10,13 +10,21 @@ export interface PreflightState {
   enabled: boolean;
   /** Undefined only on an escrow that has no getCaps (before the caps upgrade). */
   caps?: MarketCaps;
+  /** The market's slippage limit now. The escrow stores it with the order and refuses any leg above it for the order's life. */
+  maxSlippageBps?: number;
 }
 
-/** A sentence when the escrow would refuse this order, or null when it can go ahead. */
-export function preflightProblem(state: PreflightState, buy: boolean, amount: bigint): string | null {
+/**
+ * A sentence when the escrow would refuse this order, or would take it but never fill it, or null
+ * when it can go ahead. `slippageBps` is the highest sealed slippage of the order's legs.
+ */
+export function preflightProblem(state: PreflightState, buy: boolean, amount: bigint, slippageBps?: number): string | null {
   if (state.paused) return "The escrow is paused, so it takes no new orders right now. Cancelling still works.";
   if (!state.enabled) return "This market is not enabled on the escrow.";
   if (amount <= 0n) return "The amount must be more than zero.";
+  if (slippageBps !== undefined && state.maxSlippageBps !== undefined && slippageBps > state.maxSlippageBps) {
+    return `This market's slippage limit is now ${state.maxSlippageBps / 100}%, below the ${slippageBps / 100}% you picked, so the order could never fill. Pick a lower slippage.`;
+  }
   if (!state.caps) return null;
   const side = buy ? state.caps.buy : state.caps.sell;
   const open = buy ? state.caps.openBuy : state.caps.openSell;

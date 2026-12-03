@@ -6,11 +6,11 @@
 import { type MPCSignature, utils } from "chainsig.js";
 import { formatEther, keccak256, recoverAddress, stringToBytes } from "viem";
 
-import { createAgent, ensureRegistered } from "../src/agent.ts";
+import { createAgent, createFunding, ensureRegistered } from "../src/agent.ts";
 import { agentEvmAddress, publicClient, signAndSend } from "../src/evm.ts";
 
 const agent = await createAgent();
-await ensureRegistered(agent);
+await ensureRegistered(agent, createFunding(agent));
 const from = await agentEvmAddress();
 
 const testHash = keccak256(stringToBytes(`veilstop signer check ${new Date().toISOString()}`));

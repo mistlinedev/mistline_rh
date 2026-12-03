@@ -5,12 +5,12 @@ import type { Hex } from "viem";
 import { Executor } from "../src/executor.ts";
 import { OrderBook } from "../src/orderbook.ts";
 import { TriggerLoop } from "../src/loop.ts";
-import { agentKey, CHAIN_ID, ESCROW, FakeReader, fakeSigner, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
+import { agentKey, v1Key, CHAIN_ID, ESCROW, FakeReader, fakeSigner, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
 
 test("end to end on fakes: an encrypted stop fills once when the price crosses it", async () => {
   const reader = new FakeReader();
   const store = new MemoryStore();
-  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: (await agentKey()).pair.privateKey });
+  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: v1Key((await agentKey()).pair.privateKey) });
   const sent: Hex[] = [];
   const executor = new Executor({
     client: {
@@ -58,7 +58,7 @@ test("a failing read ends the tick but not the loop, and hides URLs", async () =
   reader.nextOrderId = async () => {
     throw new Error("HTTP request failed. URL: https://example.invalid/v2/secret-key");
   };
-  const book = new OrderBook({ reader, store: new MemoryStore(), chainId: CHAIN_ID, escrow: ESCROW, orderKey: (await agentKey()).pair.privateKey });
+  const book = new OrderBook({ reader, store: new MemoryStore(), chainId: CHAIN_ID, escrow: ESCROW, orderKey: v1Key((await agentKey()).pair.privateKey) });
   const loop = new TriggerLoop({ book, reader, executor: {} as never, tokens: [], sessionOpen: () => true, nowSec: async () => 1n, log: () => {} });
   await loop.tick();
   assert.equal(loop.status.ticks, 1);

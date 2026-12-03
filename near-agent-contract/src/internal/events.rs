@@ -39,6 +39,10 @@ pub enum Event<'a> {
         account_id: &'a AccountId,
         reasons: Vec<AgentRemovalReason>,
     },
+    /// Veilstop: the owner moved browsers to a new order key version (audit F-08).
+    OrderKeyRotated {
+        version: u32,
+    },
 }
 
 impl Event<'_> {

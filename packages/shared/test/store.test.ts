@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { getAddress, type Hex } from "viem";
 
 import { FileOrderStore } from "../src/file-store.ts";
-import { parseEnvelopeRow, SupabaseOrderStore, type EnvelopeRow } from "../src/store.ts";
+import { HttpEnvelopeUploader, parseEnvelopeRow, SupabaseOrderStore, type EnvelopeRow } from "../src/store.ts";
 import { parseDeployment } from "../src/deployment.ts";
 
 const commitmentA = `0x${"aa".repeat(32)}` as Hex;
@@ -170,4 +170,44 @@ test("parseDeployment checksums addresses and requires a market", () => {
   assert.throws(() => parseDeployment({ ...base, markets: {} }));
   assert.throws(() => parseDeployment({ ...base, escrowBlock: 100 }));
   assert.throws(() => parseDeployment({ ...base, escrow: undefined }));
+});
+
+test("audit F-08: parseEnvelopeRow accepts a valid kv and rejects a bad one", () => {
+  const good = row(commitmentA);
+  assert.equal(parseEnvelopeRow({ ...good, envelope: { ...good.envelope, kv: 2 } }).envelope.kv, 2);
+  for (const kv of [0, "2", 1.5, 100]) {
+    assert.throws(() => parseEnvelopeRow({ ...good, envelope: { ...good.envelope, kv } }), /bad order key version/);
+  }
+});
+
+test("audit F-12: the HTTP uploader posts the row with lowercased keys and the Origin it is given", async () => {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const fetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response('{"ok":true}', { status: 201 });
+  }) as unknown as typeof globalThis.fetch;
+  const up = new HttpEnvelopeUploader({ endpoint: "https://site.example/api/envelopes", origin: "https://site.example", fetch });
+  await up.put({ ...row(commitmentA), owner: "0xABCDEFabcdefABCDEFabcdefABCDEFabcdefABCD" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://site.example/api/envelopes");
+  assert.equal(calls[0].init.method, "POST");
+  const headers = calls[0].init.headers as Record<string, string>;
+  assert.equal(headers.Origin, "https://site.example");
+  assert.equal(headers["Content-Type"], "application/json");
+  const body = JSON.parse(String(calls[0].init.body));
+  assert.deepEqual(Object.keys(body), ["chainId", "escrow", "owner", "commitment", "envelope"]);
+  assert.equal(body.owner, "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd");
+  assert.equal(body.escrow, "0x00000000000000000000000000000000000e5c40");
+  assert.equal(body.commitment, commitmentA);
+});
+
+test("audit F-12: the HTTP uploader surfaces the Function's message and status, and refuses reads", async () => {
+  const fetch = (async () =>
+    new Response('{"error":{"code":"rate_limited","message":"Too many uploads"}}', { status: 429 })) as unknown as typeof globalThis.fetch;
+  const up = new HttpEnvelopeUploader({ endpoint: "/api/envelopes", fetch });
+  await assert.rejects(up.put(row(commitmentA)), /HTTP 429: Too many uploads/);
+  const bare = new HttpEnvelopeUploader({ endpoint: "/api/envelopes", fetch: (async () => new Response("<html>", { status: 502 })) as unknown as typeof globalThis.fetch });
+  await assert.rejects(bare.put(row(commitmentA)), /^Error: Envelope upload failed with HTTP 502$/);
+  await assert.rejects(up.byCommitments(), /write only/);
+  await assert.rejects(up.byCommitmentsBatch(), /write only/);
 });

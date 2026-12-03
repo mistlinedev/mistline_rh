@@ -11,7 +11,7 @@ import { Executor, type TxRequest } from "../src/executor.ts";
 import type { TrackedOrder } from "../src/decide.ts";
 import { OrderBook } from "../src/orderbook.ts";
 import { TriggerLoop } from "../src/loop.ts";
-import { agentKey, ANCHOR, CHAIN_ID, ESCROW, FakeReader, fakeSigner, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
+import { agentKey, v1Key, ANCHOR, CHAIN_ID, ESCROW, FakeReader, fakeSigner, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
 
 const SALT = `0x${"5a".repeat(32)}` as Hex;
 const leg = { commitment: zeroHash, params: { kind: 0 as const, triggerPrice: 380_00000000n, slippageBps: 100, trailBps: 0 }, salt: SALT };
@@ -77,7 +77,7 @@ test("F-07 fixed: a price bounce during the signature drops the signed transacti
 test("F-07 fixed: a failed attempt is logged without the order id and counted in total only", async () => {
   const reader = new FakeReader();
   const store = new MemoryStore();
-  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: (await agentKey()).pair.privateKey });
+  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: v1Key((await agentKey()).pair.privateKey) });
   const executor = new Executor({
     client: {
       simulateContract: async () => {

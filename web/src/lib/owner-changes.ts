@@ -16,7 +16,21 @@ export interface QueuedMarketChange {
   symbol: string;
   token: Address;
   input: MarketChangeInput;
+  /** The configuration in force now, to show what the queued change would differ in. */
+  current?: MarketChangeInput;
   readyAt: bigint;
+}
+
+/** Fields where a queued change differs from the configuration in force, in display order. */
+export function changedFields(current: MarketChangeInput, queued: MarketChangeInput): Array<keyof MarketChangeInput> {
+  const keys: Array<keyof MarketChangeInput> = ["feed", "pool", "maxSlippageBps", "maxDeviationBps", "maxStaleness", "checkOraclePaused"];
+  const norm = (v: MarketChangeInput[keyof MarketChangeInput]) => (typeof v === "string" ? v.toLowerCase() : v);
+  return keys.filter((k) => norm(current[k]) !== norm(queued[k]));
+}
+
+/** True when a queued change can still be applied (waiting or ready), so users should hear about it. */
+export function changeIsLive(readyAt: bigint, nowSec: bigint, gracePeriod: bigint): boolean {
+  return changeState(readyAt, nowSec, gracePeriod) !== "lapsed";
 }
 
 export interface OwnerChanges {

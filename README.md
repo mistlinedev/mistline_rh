@@ -37,10 +37,17 @@ Robinhood Chain testnet (46630). Agent contract `veilstop-agent-tee-fe2d65.testn
 
 | Contract | Address |
 | --- | --- |
-| Escrow (v6, owner changes wait a public delay) | `0xdd8edc8dD0Ab6De9Fac66CC8e2Eb19eE9Cc87FfB` |
+| Escrow (v7, owner changes wait a public delay) | `0x6fec7a7e0C5f8d3827fA21Bf556792A7C7e4e2A8` |
 | Agent EVM address (Chain Signatures) | `0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93` |
 
-Markets: TSLA, AMZN, PLTR and AMD, each on a testnet feed that mirrors the mainnet Chainlink feed and a USDG pool. Full addresses in `deployments/robinhood-testnet.json`. The `/verify` page of the app shows the approved code, the registered agents, the owner changes and every fill.
+Markets: TSLA, AMZN, PLTR and AMD, each on a testnet feed that mirrors the mainnet Chainlink feed and a USDG pool. Full addresses in `deployments/robinhood-testnet.json`. The `/verify` page of the app shows the approved code, the registered agents and their liveness, the owner changes and every fill.
+
+## Verify it yourself
+
+- **Agent contract code.** `bash near-agent-contract/scripts/build-reproducible.sh <commit>` builds the wasm in a pinned image and prints its NEAR `code_hash`, which must equal the deployed account's code hash.
+- **TEE measurements.** `cd agent && npm run measurements` downloads the dstack OS image, checks its hashes, builds `dstack-mr` from source and recomputes MRTD and RTMR0 to 2, then compares them with the set the agent contract approved. The app compose whose hash is approved is in `agent/app-compose.tee.raw.json`.
+- **Order key.** The MPC network's CKD public key is pinned in the measured compose, and the agent refuses to boot when the NEAR RPCs disagree with it, so a lying RPC cannot plant an order key.
+- **Uploads.** Sealed triggers go through a Pages Function (`web/functions/api/envelopes.js`) with per network and per owner limits in the database (`supabase/migrations/`). The browser holds no database key.
 
 ## Repository
 

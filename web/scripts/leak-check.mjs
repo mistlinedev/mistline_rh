@@ -32,7 +32,7 @@ const TEXT = new Set([".html", ".js", ".mjs", ".css", ".json", ".txt", ".xml", "
 // The Pages Functions answer visitors too (error messages show in the network tab), so their
 // sources are scanned alongside the static build.
 const webDir = join(here, "..");
-const roots = [outDir, join(webDir, "functions"), join(webDir, "src", "near-ai"), join(webDir, "src", "earnings")].filter(existsSync);
+const roots = [outDir, join(webDir, "functions"), join(webDir, "src", "near-ai"), join(webDir, "src", "earnings"), join(webDir, "src", "edge"), join(webDir, "src", "envelopes"), join(webDir, "src", "agent-status")].filter(existsSync);
 const files = [];
 const walk = (dir) => {
   for (const name of readdirSync(dir)) {

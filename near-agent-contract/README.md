@@ -30,7 +30,19 @@ docker run --rm -v "$PWD:/workspace" -v veilstop-cargo-registry:/usr/local/cargo
   bash -c "cargo near build non-reproducible-wasm --no-abi && cp /target/near/veilstop_agent_contract.wasm build/ && cargo test"
 ```
 
-`cargo test` runs the unit tests (`src/internal/unit_tests.rs`, `src/internal/veilstop_tests.rs`) and the sandbox integration tests in `tests/`, which load `build/veilstop_agent_contract.wasm`. Run the sandbox tests with `cargo test --no-fail-fast --tests -- --test-threads=1`: parallel sandboxes flake. `test_update_contract` is ignored until there is a migrate fixture for the Veilstop state layout. A reproducible build for the Phala deployment comes with the TEE run.
+`cargo test` runs the unit tests (`src/internal/unit_tests.rs`, `src/internal/veilstop_tests.rs`) and the sandbox integration tests in `tests/`, which load `build/veilstop_agent_contract.wasm`. Run the sandbox tests with `cargo test --no-fail-fast --tests -- --test-threads=1`: parallel sandboxes flake. `test_update_contract_from_v1` upgrades the code deployed before order key versions (`tests/contracts/veilstop_v1.wasm`, the same bytes as the testnet contract) through `update_contract` and `migrate`: the published key becomes version 1, the agent stays registered, and the owner rotates to version 2. `update_contract` takes the gas for `migrate` in its first 8 bytes; 20 TGas is enough, and asking for more than the transaction carries fails with "Exceeded the prepaid gas".
+
+Order key versions (audit F-08): `rotate_order_key` (owner only) starts version n + 1 on path `veilstop/order-key/v<n+1>`. Browsers seal to the current version and name it in the envelope (`kv`), the agent keeps every older version to open orders sealed before, and `npm run sync` refuses until the deployment file pins the new version and key. Rotate whenever a measurement is removed for a security reason.
+
+## Reproducible build
+
+`bash near-agent-contract/scripts/build-reproducible.sh [revision]` builds the committed source of one revision (`git archive`, never the working tree) in the pinned image `sourcescan/cargo-near:0.19.0-rust-1.86.0@sha256:772638e3…` with `cargo near build non-reproducible-wasm --locked --no-abi`, the same command as `[package.metadata.near.reproducible_build]` in `Cargo.toml`. It prints the sha256 and the bs58 form NEAR shows as `code_hash` in `view_account`. Two builds in fresh containers give the same bytes.
+
+| Source revision of `near-agent-contract/` | Bytes | sha256 | code_hash |
+| --- | --- | --- | --- |
+| `5e43bd2` (order key versions, audit F-08) | 774,068 | `970934bb3cb861b5f145dabd65a5236f3acbd050baba33bfe156bfe461796df5` | `BAahqro5ChMvRpSMCtRSAhYK5Q4WZND8NjYmR2H9tdd6` |
+
+The `pivortex/near-builder` image above is for development and gives different bytes. Deploy only the reproducible build.
 
 ## Deploy (testnet, local mode)
 

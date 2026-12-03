@@ -9,7 +9,7 @@ import { veilstopEscrowAbi } from "@veilstop/shared";
 import { Executor } from "../src/executor.ts";
 import { KEY_MISSES_BEFORE_SLOW, MAX_NEW_PER_SYNC, OrderBook } from "../src/orderbook.ts";
 import { TriggerLoop } from "../src/loop.ts";
-import { agentKey, ANCHOR, CHAIN_ID, ESCROW, FakeReader, fakeSigner, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
+import { agentKey, v1Key, ANCHOR, CHAIN_ID, ESCROW, FakeReader, fakeSigner, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
 
 const JUNK = 1_500;
 const LOOKUP_MS = 100;
@@ -41,7 +41,7 @@ async function world() {
     }
   }
   const store = new SlowStore();
-  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: (await agentKey()).pair.privateKey, now: () => state.clock });
+  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: v1Key((await agentKey()).pair.privateKey), now: () => state.clock });
   const filled: number[] = [];
   const signer = fakeSigner(async (tx) => {
     const id = decodeFunctionData({ abi: veilstopEscrowAbi, data: tx.data }).args![0] as bigint;

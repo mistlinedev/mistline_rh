@@ -28,7 +28,8 @@ function nasdaq(overrides: Record<string, unknown> = {}) {
 
 test("the Function's symbol list comes from the real deployment.json", () => {
   const deployment = JSON.parse(readFileSync(new URL("../src/generated/deployment.json", import.meta.url), "utf8"));
-  assert.deepEqual(symbolsOf(deployment), ["TSLA"]);
+  assert.deepEqual(symbolsOf(deployment), Object.values(deployment.markets as Record<string, { symbol: string }>).map((m) => m.symbol));
+  assert.ok(symbolsOf(deployment).includes("TSLA"));
   assert.deepEqual(symbolsOf({ markets: [{ symbol: "NVDA" }, { symbol: "bad sym" }] }), ["NVDA"]);
   assert.deepEqual(symbolsOf(undefined), []);
 });

@@ -5,11 +5,14 @@ import { KIND_BUY_LIMIT, KIND_STOP_LOSS, KIND_TRAILING_STOP } from "@veilstop/sh
 
 import { deployment, explorerAddress, explorerTx, nearAccount, nearTx, type TeeMeasurements } from "@/lib/deployment";
 import { readEscrowAgent, readMarket, readOrders, readOwnerChanges } from "@/lib/escrow";
-import { changeState, formatDelay } from "@/lib/owner-changes";
-import { getAgents, getApprovedMeasurements, getContractInfo, getMeasurementHistory, getOrderPublicKey, getSignatureBudget } from "@/lib/near";
+import { changedFields, changeState, formatDelay, type MarketChangeInput } from "@/lib/owner-changes";
+import { agentLabel, answered, STALE_TICK_MS } from "@/lib/liveness";
+import { getAgents, getApprovedMeasurements, getContractInfo, getMeasurementHistory, getMpcCkdKey, getOrderKeyVersion, getOrderPublicKey, getSignatureBudget } from "@/lib/near";
+import { pinnedMpcKey, reproduceCommands, rtmrsDiffer } from "@/lib/reproduce";
 import { formatBps, formatPrice, formatUnits, formatUtc, shortHex } from "@/lib/units";
+import { useAgentLiveness } from "@/lib/use-agent";
 
-import { ErrorLine, ExtLink, Fact, Pill, SectionTitle, Skeleton } from "./ui";
+import { Dot, ErrorLine, ExtLink, Fact, Pill, SectionTitle, Skeleton } from "./ui";
 
 // key-provider digests of Phala KMS clusters whose root key was checked against the KMS's own
 // GetMeta endpoint (agent/scripts/deploy-tee.ts, KNOWN_KEY_PROVIDER_DIGESTS).
@@ -23,15 +26,52 @@ function QueuedState({ readyAt, gracePeriod, now }: { readyAt: bigint; gracePeri
   const state = changeState(readyAt, BigInt(Math.floor(now / 1000)), gracePeriod);
   if (state === "waiting") return <Pill tone="wait" wrap>Can apply after {formatUtc(readyAt)}</Pill>;
   if (state === "ready") return <Pill tone="warn" wrap>Ready, the owner can apply it until {formatUtc(readyAt + gracePeriod)}</Pill>;
-  return <Pill tone="muted" wrap>Lapsed, the owner would have to queue it again</Pill>;
+  return <Pill tone="muted" wrap>Lapsed at {formatUtc(readyAt + gracePeriod)}, the owner would have to queue it again</Pill>;
 }
 
-async function hashAppCompose(): Promise<{ hash: string; image?: string }> {
+const FIELD_LABELS: Record<keyof MarketChangeInput, string> = {
+  feed: "Feed",
+  pool: "Pool",
+  maxSlippageBps: "Slippage limit",
+  maxDeviationBps: "Pool band",
+  maxStaleness: "Oldest feed price",
+  checkOraclePaused: "Oracle pause check",
+};
+
+function fieldValue(key: keyof MarketChangeInput, input: MarketChangeInput) {
+  const v = input[key];
+  if (key === "feed" || key === "pool") return <ExtLink href={explorerAddress(v as string)}>{shortHex(v as string)}</ExtLink>;
+  if (key === "maxStaleness") return formatDelay(BigInt(v as number));
+  if (key === "checkOraclePaused") return v ? "on" : "off";
+  return formatBps(v as number);
+}
+
+/** A queued market change next to the configuration in force, the fields that would change marked. */
+function QueuedMarketDetail({ input, current }: { input: MarketChangeInput; current?: MarketChangeInput }) {
+  const changed = new Set(current ? changedFields(current, input) : []);
+  const keys = Object.keys(FIELD_LABELS) as Array<keyof MarketChangeInput>;
+  return (
+    <span className="block text-xs">
+      {current && changed.size === 0 && <span className="block text-muted">Same configuration as now (it would enable a disabled market)</span>}
+      {keys.map((k) => (
+        <span key={k} className={`block ${changed.has(k) ? "text-warn" : "text-muted"}`}>
+          {FIELD_LABELS[k]}: {current && changed.has(k) ? <>{fieldValue(k, current)} to </> : null}
+          {fieldValue(k, input)}
+          {changed.has(k) ? " (changes)" : ""}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const marketOf = (token: string) => deployment.markets.find((m) => m.token.toLowerCase() === token.toLowerCase());
+
+async function hashAppCompose(): Promise<{ hash: string; image?: string; mpcKey?: string }> {
   const text = await (await fetch("/data/app-compose.json")).text();
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
   const compose = JSON.parse(text).docker_compose_file as string;
-  return { hash, image: /image:\s*(\S+)/.exec(compose)?.[1] };
+  return { hash, image: /image:\s*(\S+)/.exec(compose)?.[1], mpcKey: pinnedMpcKey(compose) };
 }
 
 const same = (a: TeeMeasurements, b: TeeMeasurements) => JSON.stringify(a) === JSON.stringify(b);
@@ -39,17 +79,24 @@ const same = (a: TeeMeasurements, b: TeeMeasurements) => JSON.stringify(a) === J
 export function VerifyView() {
   const info = useQuery({ queryKey: ["near", "info"], queryFn: getContractInfo });
   const orderKey = useQuery({ queryKey: ["near", "orderKey"], queryFn: getOrderPublicKey });
+  const orderKeyVersion = useQuery({ queryKey: ["near", "orderKeyVersion"], queryFn: getOrderKeyVersion });
   const budget = useQuery({ queryKey: ["near", "budget"], queryFn: getSignatureBudget });
   const approved = useQuery({ queryKey: ["near", "approved"], queryFn: getApprovedMeasurements, refetchInterval: 60_000 });
   const agents = useQuery({ queryKey: ["near", "agents"], queryFn: getAgents, refetchInterval: 60_000 });
   const history = useQuery({ queryKey: ["near", "history"], queryFn: () => getMeasurementHistory() });
   const compose = useQuery({ queryKey: ["compose"], queryFn: hashAppCompose });
+  const mpcKey = useQuery({ queryKey: ["near", "mpcCkdKey"], queryFn: getMpcCkdKey });
   const escrowAgent = useQuery({ queryKey: ["escrow", "agent"], queryFn: readEscrowAgent });
   const ownerChanges = useQuery({ queryKey: ["escrow", "ownerChanges"], queryFn: readOwnerChanges, refetchInterval: 60_000 });
   const orders = useQuery({ queryKey: ["orders"], queryFn: readOrders, refetchInterval: 60_000 });
   const market = useQuery({ queryKey: ["market", deployment.markets[0].token], queryFn: () => readMarket(deployment.markets[0]) });
+  const { liveness, relay } = useAgentLiveness();
+  const agentPill = agentLabel(liveness);
+  const live = answered(relay.data);
 
   const current = approved.data?.[0];
+  const reproduced = deployment.tee.reproduced;
+  const reproducedDiffer = reproduced && current ? rtmrsDiffer(reproduced.rtmrs, current.rtmrs) : undefined;
   const fills = (orders.data ?? []).filter((o) => o.executed);
   const open = (orders.data ?? []).filter((o) => o.status === 1);
   const usdgDecimals = market.data?.usdgDecimals ?? 6;
@@ -100,8 +147,9 @@ export function VerifyView() {
               <tr>
                 <td>Price feed and pool</td>
                 <td>
-                  Testnet has no Chainlink feed or Uniswap v3, so Mistline runs its own feed and pool. A mirror script on our server copies the mainnet Chainlink
-                  TSLA price every 5 minutes while mainnet is fresh, so testnet goes stale when mainnet does.
+                  Testnet has no Chainlink feed or Uniswap v3, so Mistline runs its own feed and pool per market. A mirror script on our server copies the mainnet
+                  Chainlink price of each market ({deployment.markets.map((m) => m.symbol).join(", ")}) every 5 minutes while mainnet is fresh, so testnet goes
+                  stale when mainnet does.
                 </td>
                 <td><Pill tone="muted">Stand-in</Pill></td>
               </tr>
@@ -144,6 +192,15 @@ export function VerifyView() {
             <Fact label="Order public key" mono>
               {orderKey.error ? <Pill tone="warn">{orderKey.error.message}</Pill> : orderKey.data === null ? "not published" : orderKey.data ?? <Skeleton className="h-4 w-56" />}
             </Fact>
+            <Fact label="Order key version">
+              {orderKeyVersion.error ? (
+                <Pill tone="warn">{orderKeyVersion.error.message}</Pill>
+              ) : orderKeyVersion.data ? (
+                `v${orderKeyVersion.data}${orderKeyVersion.data > 1 ? `, rotated ${orderKeyVersion.data - 1} time${orderKeyVersion.data > 2 ? "s" : ""} by the owner` : ", never rotated"}`
+              ) : (
+                <Skeleton className="h-4 w-24" />
+              )}
+            </Fact>
             <Fact label="Signatures this hour">{budget.data ? `${budget.data.used} of ${budget.data.max}` : <Skeleton />}</Fact>
           </dl>
           {info.error && <ErrorLine>NEAR read failed: {info.error.message}</ErrorLine>}
@@ -180,6 +237,22 @@ export function VerifyView() {
             <Fact label="RTMR0 to 2" mono>
               {current ? [current.rtmrs.rtmr0, current.rtmrs.rtmr1, current.rtmrs.rtmr2].map((r) => <span key={r} className="block">{r}</span>) : <Skeleton className="h-4 w-56" />}
             </Fact>
+            <Fact label="MPC CKD key">
+              {compose.data && compose.data.mpcKey === undefined ? (
+                <Pill tone="muted" wrap>Not pinned in this compose, the agent reads it from NEAR RPC</Pill>
+              ) : compose.data && mpcKey.data ? (
+                compose.data.mpcKey === mpcKey.data ? (
+                  <Pill tone="done" wrap>Pinned in the compose, equal to the MPC contract&apos;s domain 2 key</Pill>
+                ) : (
+                  <Pill tone="warn" wrap>The compose pins another key than the MPC contract answers</Pill>
+                )
+              ) : mpcKey.error ? (
+                <Pill tone="warn">MPC read failed</Pill>
+              ) : (
+                <Skeleton className="h-5 w-56" />
+              )}
+              {compose.data?.mpcKey && <span className="num mt-1 block text-[0.75rem] text-faint">{shortHex(compose.data.mpcKey, 18, 8)}</span>}
+            </Fact>
             <Fact label="Key provider">
               {current ? (
                 <>
@@ -192,13 +265,92 @@ export function VerifyView() {
             </Fact>
           </dl>
           <p className="mt-2 text-xs text-faint">
-            The contract accepts an agent only if Intel's signed quote shows exactly these values. The RTMRs come from Phala's dstack {deployment.tee.dstackVersion} image and have not yet been reproduced from its source.
+            The contract accepts an agent only if Intel&apos;s signed quote shows exactly these values.{" "}
+            {reproduced
+              ? `MRTD and RTMR0 to 2 are recomputed below with dstack-mr from the public dstack ${reproduced.dstackVersion} image.`
+              : `The RTMRs come from Phala's dstack ${deployment.tee.dstackVersion} image and have not yet been recomputed with dstack-mr.`}
           </p>
         </section>
       </div>
 
+      {reproduced && (
+        <section className="mt-10">
+          <SectionTitle index="04" title="Reproduce the measurements">
+            {reproducedDiffer === undefined ? (
+              <Skeleton className="h-5 w-56" />
+            ) : reproducedDiffer.length === 0 ? (
+              <Pill tone="done" wrap>dstack-mr gives the approved MRTD and RTMR0 to 2</Pill>
+            ) : (
+              <Pill tone="warn" wrap>The approved set differs in {reproducedDiffer.join(", ")}</Pill>
+            )}
+          </SectionTitle>
+          <p className="mb-3 max-w-3xl text-sm text-muted">
+            Anyone can recompute the four boot registers from public artifacts with dstack-mr, Phala&apos;s measurement tool, built from the dstack source at the tag of the
+            guest OS the agent boots. You need bash, curl, git and Docker. RTMR3 is not precomputed: it carries the app compose hash and the key provider, which the
+            contract checks against the approved values above. RTMR0 also covers the ACPI tables, which come from the QEMU build in Phala&apos;s dstack verifier image.
+          </p>
+          <dl className="card mb-3 px-4 py-1">
+            <Fact label="OS image" mono>
+              dstack-{reproduced.dstackVersion}, os_image_hash {reproduced.osImageHash}
+            </Fact>
+            <Fact label="dstack-mr" mono>
+              {reproduced.dstackMr.tag} at {reproduced.dstackMr.commit}
+            </Fact>
+            <Fact label="VM">
+              {reproduced.instanceType}, {reproduced.cpu} vCPU, {reproduced.memory} memory. Phala&apos;s hosts add the TD pages in two passes and keep the legacy PIC on, as QEMU 8 does,
+              hence <span className="num">{reproduced.flags.join(" ")}</span>
+            </Fact>
+            <Fact label="Last run">{formatUtc(Date.parse(reproduced.at) / 1000)}</Fact>
+          </dl>
+          <pre className="card overflow-x-auto p-4 text-[0.75rem] leading-relaxed">
+            <code>{reproduceCommands(reproduced, { contractId: deployment.near.agentContractId, rpcUrl: `https://rpc.${deployment.near.network}.near.org` }).join("\n")}</code>
+          </pre>
+          <p className="mt-3 mb-1 text-xs text-faint">Expected output</p>
+          <pre className="card overflow-x-auto p-4 text-[0.75rem] leading-relaxed">
+            <code>{JSON.stringify(reproduced.rtmrs, null, 2)}</code>
+          </pre>
+          <p className="mt-2 text-xs text-faint">
+            From a clone of the Mistline repository, <span className="num">cd agent &amp;&amp; npm run measurements</span> runs the same steps and compares the result with the
+            contract&apos;s approved set.
+          </p>
+        </section>
+      )}
+
       <section className="mt-10">
-        <SectionTitle index="04" title="Registered agents" />
+        <SectionTitle index={reproduced ? "05" : "04"} title="Registered agents" />
+        <div className="card mb-3 px-5 py-2">
+          <dl>
+            <Fact label="Liveness">
+              {liveness.state === "checking" ? (
+                <Skeleton className="h-5 w-48" />
+              ) : (
+                <span className="flex flex-wrap items-center gap-2">
+                  <Pill tone={agentPill.tone} wrap>
+                    <Dot tone={agentPill.tone} />
+                    {{ online: "Online", stalled: "Stalled", offline: "Offline", checking: "Checking" }[liveness.state]}
+                  </Pill>
+                  <span className="text-muted">{liveness.reason}</span>
+                </span>
+              )}
+            </Fact>
+            {live?.agentAccountId && (
+              <Fact label="Answering agent" mono>
+                <ExtLink href={nearAccount(live.agentAccountId)}>{shortHex(live.agentAccountId, 8, 6)}</ExtLink>
+              </Fact>
+            )}
+            {live?.startedAt && <Fact label="Running since">{formatUtc(Date.parse(live.startedAt) / 1000)}</Fact>}
+            {deployment.tee.statusUrl && (
+              <Fact label="Status page">
+                <ExtLink href={deployment.tee.statusUrl}>The agent&apos;s own /status</ExtLink>
+              </Fact>
+            )}
+          </dl>
+          <p className="pb-2 pt-1 text-xs text-faint">
+            A registered entry only proves an attested agent started: the contract checks an agent when it calls, so a dead machine stays listed until its attestation runs out or someone prunes it. This site
+            therefore also reads the agent&apos;s status page (through its own relay, cached 15 seconds) and calls the agent stalled when its trigger loop has not ticked for {STALE_TICK_MS / 60_000} minutes. The page
+            carries health numbers only, never an order.
+          </p>
+        </div>
         {agents.data && agents.data.length === 0 && (
           <p className="card p-5 text-sm text-muted">
             No agent is registered right now. On testnet the attested agent runs during test windows, so open orders wait in escrow and can still be cancelled. Fills resume when an agent registers with a fresh attestation.
@@ -234,7 +386,7 @@ export function VerifyView() {
       </section>
 
       <section className="mt-10">
-        <SectionTitle index="05" title="Agent address on Robinhood Chain" />
+        <SectionTitle index={reproduced ? "06" : "05"} title="Agent address on Robinhood Chain" />
         <dl className="card px-4 py-1">
           <Fact label="Escrow accepts" mono>
             {escrowAgent.data ? <ExtLink href={explorerAddress(escrowAgent.data)}>{escrowAgent.data}</ExtLink> : <Skeleton className="h-4 w-72" />}
@@ -260,13 +412,15 @@ export function VerifyView() {
       </section>
 
       <section className="mt-10">
-        <SectionTitle index="06" title="Owner changes" />
+        <SectionTitle index={reproduced ? "07" : "06"} title="Owner changes" />
         <dl className="card px-4 py-1">
           <Fact label="Change delay">
             {ownerChanges.data === undefined ? (
               <Skeleton />
             ) : ownerChanges.data === null ? (
               <Pill tone="warn" wrap>This escrow applies owner changes at once</Pill>
+            ) : ownerChanges.data.changeDelay === 0n ? (
+              <Pill tone="warn" wrap>None: this escrow was deployed with no delay, so queued changes can apply at once</Pill>
             ) : (
               formatDelay(ownerChanges.data.changeDelay)
             )}
@@ -291,14 +445,7 @@ export function VerifyView() {
                   <Fact key={m.token} label={`Queued ${m.symbol} market change`}>
                     {queued ? (
                       <>
-                        <span className="block">
-                          Feed <ExtLink href={explorerAddress(queued.input.feed)}>{shortHex(queued.input.feed)}</ExtLink>, pool{" "}
-                          <ExtLink href={explorerAddress(queued.input.pool)}>{shortHex(queued.input.pool)}</ExtLink>
-                        </span>
-                        <span className="block text-xs text-muted">
-                          Slippage limit {formatBps(queued.input.maxSlippageBps)}, pool band {formatBps(queued.input.maxDeviationBps)}, oldest feed price{" "}
-                          {formatDelay(BigInt(queued.input.maxStaleness))}
-                        </span>
+                        <QueuedMarketDetail input={queued.input} current={queued.current} />
                         <QueuedState readyAt={queued.readyAt} gracePeriod={ownerChanges.data!.gracePeriod} now={now} />
                       </>
                     ) : (
@@ -316,13 +463,13 @@ export function VerifyView() {
         ) : (
           <p className="mt-2 text-xs text-faint">
             A new agent address, or a new feed, pool or check for an existing market, waits this long after the owner queues it, so you can cancel your orders before it applies. A queued change lapses
-            {ownerChanges.data ? ` ${formatDelay(ownerChanges.data.gracePeriod)}` : ""} after it becomes ready. Pausing, disabling a market and order limits take effect at once.
+            {ownerChanges.data ? ` ${formatDelay(ownerChanges.data.gracePeriod)}` : ""} after it becomes ready. Pausing, disabling a market, enabling it again on the same settings and order limits take effect at once.
           </p>
         )}
       </section>
 
       <section className="mt-10">
-        <SectionTitle index="07" title="Fills">
+        <SectionTitle index={reproduced ? "08" : "07"} title="Fills">
           <span className="text-sm text-muted">
             {orders.data ? (
               <>
@@ -337,6 +484,7 @@ export function VerifyView() {
             <thead className="text-xs text-faint">
               <tr className="border-b border-line">
                 <th className="px-4 py-2.5 font-normal">Order</th>
+                <th className="px-4 py-2.5 font-normal">Market</th>
                 <th className="px-4 py-2.5 font-normal">Revealed trigger</th>
                 <th className="px-4 py-2.5 font-normal">Feed at fill</th>
                 <th className="px-4 py-2.5 font-normal">Pool</th>
@@ -347,7 +495,7 @@ export function VerifyView() {
             <tbody className="[&_td]:px-4 [&_td]:py-2.5">
               {orders.isPending && (
                 <tr>
-                  <td colSpan={6} className="text-muted">
+                  <td colSpan={7} className="text-muted">
                     Reading the escrow
                   </td>
                 </tr>
@@ -355,6 +503,7 @@ export function VerifyView() {
               {fills.map((o) => (
                 <tr key={o.id.toString()} className="border-b border-line last:border-0">
                   <td className="num">#{o.id.toString()}</td>
+                  <td>{marketOf(o.token)?.symbol ?? shortHex(o.token)}</td>
                   <td>
                     {o.executed!.kind === KIND_TRAILING_STOP ? (
                       <>
@@ -382,7 +531,7 @@ export function VerifyView() {
                     {o.buy ? (
                       <>
                         <span className="text-done">{formatUnits(o.executed!.amountOut, tokenDecimals, 4, 4)}</span>
-                        <span className="text-faint">, {formatUnits(o.executed!.minOut, tokenDecimals, 4, 4)} {deployment.markets[0].symbol}</span>
+                        <span className="text-faint">, {formatUnits(o.executed!.minOut, tokenDecimals, 4, 4)} {marketOf(o.token)?.symbol ?? "tokens"}</span>
                       </>
                     ) : (
                       <>
@@ -403,7 +552,7 @@ export function VerifyView() {
       </section>
 
       <section className="mt-10">
-        <SectionTitle index="08" title="Measurement history" />
+        <SectionTitle index={reproduced ? "09" : "08"} title="Measurement history" />
         <div className="card overflow-x-auto">
           <table className="w-full min-w-[40rem] text-left text-sm">
             <thead className="text-xs text-faint">

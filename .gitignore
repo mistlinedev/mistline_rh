@@ -17,5 +17,3 @@ web/.wrangler/
 *.tsbuildinfo
 .dev.vars
 
-# Session notes stay local, never pushed
-CLAUDE.md

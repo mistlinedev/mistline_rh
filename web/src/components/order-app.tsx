@@ -11,11 +11,13 @@ import { chain } from "@/lib/chain";
 import { cancelOrder, createOrder, STEP_LABELS, type CreateStep } from "@/lib/create";
 import { deployment, explorerTx } from "@/lib/deployment";
 import { explain } from "@/lib/errors";
-import { readBalances, readMarket, readOrders, type MarketState, type OrderRecord } from "@/lib/escrow";
-import { getAgents } from "@/lib/near";
+import { readBalances, readMarket, readOrders, readOrderSlippageLimits, readOwnerChanges, readPoolBook, type MarketState, type OrderRecord } from "@/lib/escrow";
+import { changeIsLive } from "@/lib/owner-changes";
 import { exportSecrets, loadSecrets, type LegSecret } from "@/lib/secrets";
 import { lifeHoursFor, ticketDistance } from "@/lib/shakeout";
-import { agentOnline, orderStatus } from "@/lib/status";
+import { agentLabel, watching } from "@/lib/liveness";
+import { openSlippageProblem, orderStatus, STATUS_OPEN } from "@/lib/status";
+import { useAgentLiveness } from "@/lib/use-agent";
 import { checkTicket, describeMinOut, isBuyTicket, kindLabel, legText, legTriggerNow, type TicketCheck, type TicketInput, type TicketKind } from "@/lib/ticket";
 import { formatAge, formatBps, formatPrice, formatUnits, formatUtc, percentText, shortHex } from "@/lib/units";
 import { useMedia } from "@/lib/use-media";
@@ -27,7 +29,8 @@ import { ShakeoutCheck } from "./shakeout-check";
 import { Dot, ErrorLine, ExtLink, Pill, SectionTitle, Skeleton } from "./ui";
 
 const FAUCET = "https://faucet.testnet.chain.robinhood.com";
-const DISCLAIMER_KEY = "veilstop:disclaimer:v1";
+// v2 since the box also accepts the Terms, so an earlier tick does not count for them.
+const DISCLAIMER_KEY = "veilstop:disclaimer:v2";
 const POLL = 30_000;
 const EMPTY: TicketInput = { kind: "stop", amount: "", stop: "", takeProfit: "", trail: "", entry: "", slippageBps: 100 };
 
@@ -47,6 +50,8 @@ export function OrderApp() {
   const [input, setInput] = useState<TicketInput>(EMPTY);
   const [expiryDays, setExpiryDays] = useState(7);
   const [presetN, setPresetN] = useState(0);
+  // The pool's ticks for the depth warning, read only once an amount is typed.
+  const poolQ = useQuery({ queryKey: ["pool", market.pool], queryFn: () => readPoolBook(market), enabled: input.amount.trim() !== "", refetchInterval: POLL });
   const state = marketQ.data;
   const facts = state
     ? {
@@ -59,11 +64,13 @@ export function OrderApp() {
         balance: tokenBalance,
         usdgBalance,
         caps: state.caps,
+        pool: poolQ.data ? { book: poolQ.data, stockIsToken0: market.stockIsToken0 } : undefined,
+        symbol: market.symbol,
       }
     : undefined;
   const check = useMemo(
     () => (facts ? checkTicket(input, facts) : undefined),
-    [input, facts?.feedPrice, facts?.lastFeedPrice, facts?.balance, facts?.usdgBalance, facts?.maxSlippageBps, facts?.caps?.openSell, facts?.caps?.openBuy, facts?.caps?.sell.maxOrder, facts?.caps?.buy.maxOrder, facts?.caps?.sell.minOrder, facts?.caps?.buy.minOrder],
+    [input, facts?.feedPrice, facts?.lastFeedPrice, facts?.balance, facts?.usdgBalance, facts?.maxSlippageBps, facts?.caps?.openSell, facts?.caps?.openBuy, facts?.caps?.sell.maxOrder, facts?.caps?.buy.maxOrder, facts?.caps?.sell.minOrder, facts?.caps?.buy.minOrder, poolQ.data],
   );
   const ticket: TicketState = { input, setInput, expiryDays, setExpiryDays, check };
 
@@ -113,18 +120,33 @@ interface TicketState {
   check?: TicketCheck;
 }
 
-/** One agent read shared by the market strip and the order list (same query key, one request). */
+/**
+ * One agent read shared by the market strip and the order list (same query keys, one request each):
+ * the NEAR registry plus the agent's own last tick, so a dead CVM with a valid attestation no longer
+ * reads as online (audit F-05).
+ */
 function useAgents() {
-  const agents = useQuery({ queryKey: ["near", "agents"], queryFn: getAgents, refetchInterval: 60_000 });
-  const agentUp = agentOnline(agents.data, Date.now());
-  return { agents, agentUp };
+  const { liveness } = useAgentLiveness();
+  return { liveness, agentUp: watching(liveness) };
 }
 
 function MarketStrip({ state, error, onPick }: { state?: MarketState; error: Error | null; onPick: (symbol: string) => void }) {
   const selected = useSelectedMarket();
   const age = state ? Number(state.chainNow - state.feedUpdatedAt) : 0;
   const live = state && state.enabled && state.feedOk && state.fresh && !state.oraclePaused;
-  const { agents, agentUp } = useAgents();
+  const { liveness } = useAgents();
+  const agentPill = agentLabel(liveness);
+  // Same query key as the verify page. A queued owner change only protects users who see it.
+  const changes = useQuery({ queryKey: ["escrow", "ownerChanges"], queryFn: readOwnerChanges, refetchInterval: 60_000 });
+  const nowSec = BigInt(Math.floor(Date.now() / 1000));
+  const queued: Array<{ what: string; readyAt: bigint }> = [];
+  if (changes.data) {
+    const { agent, markets, gracePeriod } = changes.data;
+    if (agent && changeIsLive(agent.readyAt, nowSec, gracePeriod)) queued.push({ what: "a new agent address", readyAt: agent.readyAt });
+    for (const m of markets) {
+      if (m.token.toLowerCase() === selected.token.toLowerCase() && changeIsLive(m.readyAt, nowSec, gracePeriod)) queued.push({ what: `a change to the ${m.symbol} market`, readyAt: m.readyAt });
+    }
+  }
   return (
     <section data-ch="Market" className="card flex flex-wrap items-center gap-x-8 gap-y-4 px-5 py-4">
       <div>
@@ -176,12 +198,12 @@ function MarketStrip({ state, error, onPick }: { state?: MarketState; error: Err
       </div>
       <div className="text-sm">
         <div className="text-xs text-muted">Agent</div>
-        {agents.data ? (
+        {liveness.state !== "checking" ? (
           <div className="mt-1">
-            <Link href="/verify/" className="hover:opacity-80">
-              <Pill tone={agentUp ? "done" : "wait"}>
-                <Dot tone={agentUp ? "done" : "wait"} />
-                {agentUp ? "Attested agent online" : "Offline, orders wait in escrow"}
+            <Link href="/verify/" className="hover:opacity-80" title={liveness.reason}>
+              <Pill tone={agentPill.tone} wrap>
+                <Dot tone={agentPill.tone} />
+                {agentPill.text}
               </Pill>
             </Link>
           </div>
@@ -189,6 +211,13 @@ function MarketStrip({ state, error, onPick }: { state?: MarketState; error: Err
           <Skeleton className="mt-1 h-5 w-40" />
         )}
       </div>
+      {queued.map((q) => (
+        <Link key={q.what} href="/verify/" className="basis-full text-sm hover:opacity-80">
+          <Pill tone="warn" wrap>
+            The owner queued {q.what}. It can apply from {formatUtc(q.readyAt)}, so you can cancel your orders first. Details on Verify.
+          </Pill>
+        </Link>
+      ))}
       {error && <ErrorLine>Market read failed, retrying: {error.message.split("\n")[0]}</ErrorLine>}
     </section>
   );
@@ -442,6 +471,10 @@ function Ticket(props: { ticket: TicketState; market?: MarketState; balance?: bi
           I have read the{" "}
           <Link href="/docs/#timing" target="_blank" className="text-ink underline decoration-line-strong underline-offset-4">
             order timing and eligibility notes
+          </Link>{" "}
+          and accept the{" "}
+          <Link href="/terms/" target="_blank" className="text-ink underline decoration-line-strong underline-offset-4">
+            Terms
           </Link>
           . Orders fill only while the price feed is fresh, so a gap can fill well past the trigger.
         </span>
@@ -679,6 +712,9 @@ function OrdersPanel(props: { owner?: Address; orders?: OrderRecord[]; market?: 
   useEffect(() => setSecrets(owner ? loadSecrets(owner) : {}), [owner, orders]);
 
   const mine = owner ? (orders ?? []).filter((o) => o.owner.toLowerCase() === owner.toLowerCase()) : [];
+  // The slippage limit the escrow stored with each open order (audit V6-12), to tell an order that can never fill.
+  const openIds = mine.filter((o) => o.status === STATUS_OPEN).map((o) => o.id);
+  const limitsQ = useQuery({ queryKey: ["orderLimits", openIds.map(String).join(",")], queryFn: () => readOrderSlippageLimits(openIds), enabled: openIds.length > 0, refetchInterval: POLL });
 
   async function cancel(id: bigint) {
     if (!wallet || !owner) return;
@@ -720,12 +756,15 @@ function OrdersPanel(props: { owner?: Address; orders?: OrderRecord[]; market?: 
         {mine.map((o) => {
           // Gate states are read for the selected market only, so an order of another market shows its plain open state.
           const sameMarket = o.token.toLowerCase() === selected.token.toLowerCase();
-          const s = orderStatus(o.status, o.expiry, market?.chainNow ?? BigInt(Math.floor(Date.now() / 1000)), sameMarket ? market : undefined, agentUp, o.buy);
+          const chainNow = market?.chainNow ?? BigInt(Math.floor(Date.now() / 1000));
+          const s = orderStatus(o.status, o.expiry, chainNow, sameMarket ? market : undefined, agentUp, o.buy);
           const legs = o.commitments.map((c) => secrets[c.toLowerCase()]);
           const usdgDecimals = market?.usdgDecimals ?? 6;
           const tokenDecimals = market?.tokenDecimals ?? 18;
           const symbol = symbolFor(o.token);
           const out = o.buy ? { decimals: tokenDecimals, unit: symbol, digits: 4 } : { decimals: usdgDecimals, unit: "USDG", digits: 2 };
+          const dead = openSlippageProblem(o.status, o.expiry, chainNow, legs, limitsQ.data?.get(o.id), o.buy ? "USDG" : symbol);
+          const deadAll = dead?.neverFills === true;
           return (
             <li key={o.id.toString()} className="card p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -736,7 +775,7 @@ function OrdersPanel(props: { owner?: Address; orders?: OrderRecord[]; market?: 
                     {o.commitments.length === 2 ? "Bracket" : legs[0] ? kindLabel(legs[0].kind) : o.buy ? `Buy ${symbol}` : "Single leg"}
                   </span>
                 </div>
-                <Pill tone={s.tone}>{s.label}</Pill>
+                <Pill tone={deadAll ? "warn" : s.tone}>{deadAll ? "Cannot fill" : s.label}</Pill>
               </div>
               <div className="mt-3 grid gap-1 text-sm">
                 {o.executed ? (
@@ -765,7 +804,8 @@ function OrdersPanel(props: { owner?: Address; orders?: OrderRecord[]; market?: 
                     ),
                   )
                 )}
-                <span className="text-xs text-faint">{s.detail}</span>
+                {dead ? <span className="text-sm text-warn">{dead.message}</span> : null}
+                {!deadAll && <span className="text-xs text-faint">{s.detail}</span>}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
                 <span>Expires {formatUtc(o.expiry)}</span>

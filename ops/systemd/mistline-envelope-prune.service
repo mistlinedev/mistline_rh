@@ -1,0 +1,9 @@
+[Unit]
+Description=Mistline envelope prune (deletes envelope rows no order on chain uses, audit F-12)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/mistline-envelope-prune
+EnvironmentFile=%h/mistline-envelope-prune/.env
+ExecStart=/usr/bin/env node --experimental-strip-types --no-warnings scripts/prune-envelopes.ts

@@ -13,6 +13,7 @@ import {
   type OrderParams,
 } from "@veilstop/shared";
 
+import { depthCost, type PoolBook } from "./pool-quote.ts";
 import { formatBps, formatPrice, formatUnits, parseDecimal, percentText } from "./units.ts";
 
 export type SellTicketKind = "stop" | "tp" | "trail" | "bracket";
@@ -59,6 +60,10 @@ export interface MarketFacts {
     openSell: bigint;
     openBuy: bigint;
   };
+  /** The market's pool as read now, for the depth warning (audit V6-09). Undefined until read. */
+  pool?: { book: PoolBook; stockIsToken0: boolean };
+  /** Stock symbol for the depth warning. */
+  symbol?: string;
 }
 
 export interface TicketCheck {
@@ -185,7 +190,35 @@ export function checkTicket(input: TicketInput, market: MarketFacts): TicketChec
         )
       : [];
 
+  if ("value" in amount && errors.length === 0 && legs.length > 0 && market.pool) {
+    const warning = depthWarning(market.pool.book, market.pool.stockIsToken0, market.priceScale, buy, amount.value, input.slippageBps, market.symbol ?? "the stock");
+    if (warning) warnings.push(warning);
+  }
+
   return { errors, warnings, amount: "value" in amount ? amount.value : undefined, legs: errors.length === 0 ? legs : [], minOuts };
+}
+
+/**
+ * A sentence when the pool as it is now could not fill `amount` within `slippageBps` (audit V6-09),
+ * null when it could. The cost is measured against the pool's own price, fee included, so it is the
+ * part of the slippage the order's size uses up. At the trigger the pool sits elsewhere and the
+ * mirror or traders may have refilled it, so this is a warning, not a refusal. When the pool fee
+ * alone is at or above the slippage no amount fits, so the sentence says that instead of asking for
+ * a smaller amount.
+ */
+export function depthWarning(book: PoolBook, stockIsToken0: boolean, priceScale: bigint, buy: boolean, amount: bigint, slippageBps: number, symbol: string): string | null {
+  const cost = depthCost(book, stockIsToken0, priceScale, buy, amount);
+  if (!cost) return null;
+  if (!cost.fills) {
+    return `The pool does not hold enough ${buy ? symbol : "USDG"} near today's price to take this amount, so the order could not fill at this size. Try a smaller amount.`;
+  }
+  if (cost.costBps <= slippageBps) return null;
+  // book.fee is in pips (1/100 of a basis point), 3000 is 0.3 percent.
+  if (book.fee >= slippageBps * 100) {
+    return `The pool fee alone is ${formatBps(book.fee / 100)}, at or above the ${formatBps(slippageBps)} slippage you picked, so the order would not fill at any size. Pick a slippage above the pool fee.`;
+  }
+  const side = buy ? "over" : "under";
+  return `At the pool's depth today this amount fills about ${formatBps(cost.costBps)} ${side} the pool price, fee included, more than the ${formatBps(slippageBps)} slippage you picked, so it would not fill at its trigger unless the pool deepens. Try a smaller amount or a higher slippage.`;
 }
 
 /**

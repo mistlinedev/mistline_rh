@@ -65,7 +65,22 @@ const feedAbi = parseAbi([
   "function setAnswer(int256 answer)",
   "function updater() view returns (address)",
   "function owner() view returns (address)",
+  "function description() view returns (string)",
+  "function decimals() view returns (uint8)",
 ]);
+/** Largest move one push may make. A bigger one needs a person (npm run price -- ... --force). */
+const MAX_PUSH_JUMP_BPS = 3_000n;
+
+/** True when a mainnet feed description names `symbol`: "RHTSLA / USD", "Robinhood AMZN / USD". */
+export function describesSymbol(description: string, symbol: string): boolean {
+  return new RegExp(`(^|[^A-Z]|RH)${symbol} /`).test(description.toUpperCase());
+}
+
+/** Basis points between two prices, of the first. */
+function jumpBps(from: bigint, to: bigint): bigint {
+  if (from <= 0n) return 10_000n;
+  return ((to > from ? to - from : from - to) * 10_000n) / from;
+}
 const poolAbi = parseAbi(["function slot0() view returns (uint160, int24, uint16, uint16, uint16, uint8, bool)"]);
 const operatorAbi = parseAbi([
   "function moveTo(address pool, uint160 targetSqrtPriceX96, uint256 maxIn) returns (int256 amount0, int256 amount1)",
@@ -131,13 +146,22 @@ async function mirror(symbol: string, m: Market, operatorOwner: Address, gas: bi
     console.log(JSON.stringify(log));
     return false;
   }
-  const [mainRound, testRound, pool, updater, feedOwner] = await Promise.all([
+  const [mainRound, testRound, pool, updater, feedOwner, mainDescription, mainDecimals, testDecimals] = await Promise.all([
     round(main, mainnetFeed),
     round(pub, m.feed),
     poolNow(m),
     pub.readContract({ address: m.feed, abi: feedAbi, functionName: "updater" }),
     pub.readContract({ address: m.feed, abi: feedAbi, functionName: "owner" }),
+    main.readContract({ address: mainnetFeed, abi: feedAbi, functionName: "description" }),
+    main.readContract({ address: mainnetFeed, abi: feedAbi, functionName: "decimals" }),
+    pub.readContract({ address: m.feed, abi: feedAbi, functionName: "decimals" }),
   ]);
+  // A wrong mainnetFeed in the deployment file would copy another stock's price into this market.
+  if (!describesSymbol(mainDescription, symbol) || mainDecimals !== 8 || testDecimals !== 8) {
+    log.error = `mainnet feed "${mainDescription}" (${mainDecimals} decimals) does not fit ${symbol} (testnet feed ${testDecimals} decimals)`;
+    console.log(JSON.stringify(log));
+    return false;
+  }
   const plan = planMirror({
     mainnet: mainRound,
     testnet: testRound,
@@ -161,7 +185,12 @@ async function mirror(symbol: string, m: Market, operatorOwner: Address, gas: bi
   let ok = true;
   if (gas < parseUnits("0.0002", 18)) log.warning = "mirror key is low on testnet ETH";
 
-  if (plan.pushFeed) {
+  const pushJump = jumpBps(testRound.answer, plan.target);
+  if (plan.pushFeed && pushJump > MAX_PUSH_JUMP_BPS) {
+    // One wrong print stays a peak for every open trailing stop, so a huge move waits for a person.
+    log.feedError = `refused a ${Number(pushJump) / 100}% move, above ${Number(MAX_PUSH_JUMP_BPS) / 100}%. Check mainnet, then push with npm run price -- mainnet --market ${symbol} --force`;
+    ok = false;
+  } else if (plan.pushFeed) {
     if (!same(updater, account.address) && !same(feedOwner, account.address)) {
       log.feedError = `signer is not the feed updater (${updater})`;
       ok = false;

@@ -1,8 +1,8 @@
 {
   "network": "robinhood-testnet",
   "chainId": 46630,
-  "escrow": "0xdd8edc8dd0ab6de9fac66cc8e2eb19ee9cc87ffb",
-  "escrowBlock": "159966373",
+  "escrow": "0x6fec7a7e0c5f8d3827fa21bf556792a7c7e4e2a8",
+  "escrowBlock": "160079140",
   "agent": "0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93",
   "usdg": "0x5e406f207f5602107e288b39bee55d0545d8ef46",
   "multicall3": "0xcA11bde05977b3631167028862bE2a173976CA11",
@@ -50,8 +50,8 @@
     "platform": "Phala Cloud, Intel TDX",
     "dstackVersion": "0.5.15",
     "instanceType": "tdx.small",
-    "image": "docker.io/veils26/veilstop-agent@sha256:03867c2db35f3380e518d814db8cc98bf0f309267abd0b33404a46c7e4306533",
-    "composeHash": "e0ff6ccab58ce6b86f09b114560864c9931a3dcf3027706b3362201902a2f8b5",
+    "image": "docker.io/veils26/veilstop-agent@sha256:327db7608a502ca7b36d3d8f93954d3f3bb636d29bfe740e70b1435574141e14",
+    "composeHash": "350c2288fd739c537d66a2a4de6d1dfc0ee62b5bfa29673a91a75c3cc3ec0737",
     "measurements": {
       "rtmrs": {
         "mrtd": "20038376b145055508e1a8538a864857e8180f989ea8aac4954d432c494872aa48e6946b381fe6bb28d8b9e703ed65d3",
@@ -60,9 +60,41 @@
         "rtmr2": "255b32bf5ea23ac7f1d2b94926a500abb532d6f640d26dd5c07eff7011bac2f271420a433a4c0041cad889009296ffae"
       },
       "key_provider_event_digest": "1de9cfa982eab350c1c6719fed6f35f9be554d202c26d354e498b0b9e6ad2e6e1e02df3abfa85bd8113c9ea219c16deb",
-      "app_compose_hash_payload": "e0ff6ccab58ce6b86f09b114560864c9931a3dcf3027706b3362201902a2f8b5"
+      "app_compose_hash_payload": "350c2288fd739c537d66a2a4de6d1dfc0ee62b5bfa29673a91a75c3cc3ec0737"
     },
     "evmAddress": "0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93",
-    "orderPublicKey": "0x9baa5dd1a8f181c652127061b19bdb321fa1176478d19be324e8429dd54d536b"
+    "orderPublicKey": "0x94636af06c94c6c70fbe58ac37f9cda3fadda2764e65fcae40de9a0b9a5d5612",
+    "orderKeyVersion": 2,
+    "statusUrl": "https://9a138db2df0becea9ae04f64edadf0dd7005b42a-3140.dstack-pha1-prod5.phala.network/status",
+    "appId": "9a138db2df0becea9ae04f64edadf0dd7005b42a",
+    "reproduced": {
+      "dstackVersion": "0.5.15",
+      "instanceType": "tdx.small",
+      "cpu": 1,
+      "memory": "2G",
+      "osImageUrl": "https://github.com/Dstack-TEE/meta-dstack/releases/download/v0.5.15/dstack-0.5.15.tar.gz",
+      "osImageSha256": "6f74f48f6d7aaf6fd17b952cd556f6709a70a5eb5c36086e3478b9bafa723a52",
+      "osImageHash": "4597735f1a38ad8ec9f781356b88737fc052062deb7c9aaa4be89bf1b35643ca",
+      "dstackMr": {
+        "repo": "https://github.com/Dstack-TEE/dstack.git",
+        "tag": "v0.5.15",
+        "commit": "95f2351ad6cb9419569c7f59ffac02b7e6d2cbc5"
+      },
+      "rustImage": "rust:1.92.0-bookworm@sha256:e90e846de4124376164ddfbaab4b0774c7bdeef5e738866295e5a90a34a307a2",
+      "verifierImage": "dstacktee/dstack-verifier:0.5.11@sha256:06a20b777e59196c7f54b0cd02ffe567df6d05ae39a0b2fea9cb0642fb23c1fd",
+      "flags": [
+        "--two-pass-add-pages",
+        "true",
+        "--pic",
+        "true"
+      ],
+      "rtmrs": {
+        "mrtd": "20038376b145055508e1a8538a864857e8180f989ea8aac4954d432c494872aa48e6946b381fe6bb28d8b9e703ed65d3",
+        "rtmr0": "68102e7b524af310f7b7d426ce75481e36c40f5d513a9009c046e9d37e31551f0134d954b496a3357fd61d03f07ffe96",
+        "rtmr1": "786417fa26b5d90d1289025506055e511ff09fd608f4727bb3cf159279a52af23117b6248024d0b186aceabebf6f86ec",
+        "rtmr2": "255b32bf5ea23ac7f1d2b94926a500abb532d6f640d26dd5c07eff7011bac2f271420a433a4c0041cad889009296ffae"
+      },
+      "at": "2026-12-03T01:01:04.777Z"
+    }
   }
 }

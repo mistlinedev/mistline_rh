@@ -40,6 +40,12 @@ export interface LoopStatus {
   failedAttempts: number;
   /** Set while a used up signature budget or a lost registration pauses every send. */
   sendsPausedUntil: string | null;
+  /**
+   * Open orders whose market round history does not reach back to their creation yet (audit V6-02).
+   * Counted for every open order alike, whatever its legs, so the number says nothing about which
+   * orders are trailing stops. A count that stays above zero means a trailing leg could be stuck.
+   */
+  historyLoading: number;
 }
 
 /** USDG value of an order at `feedPrice`: the escrowed USDG of a buy, amount times price for a sell. */
@@ -78,29 +84,41 @@ export class TriggerLoop {
   readonly #scales = new Map<string, { feed: string; scale: bigint }>();
   #timer: NodeJS.Timeout | undefined;
   #running = false;
-  readonly status: LoopStatus = { ticks: 0, lastTickAt: null, lastError: null, openOrders: 0, ordersWithKeys: 0, executed: 0, failedAttempts: 0, sendsPausedUntil: null };
+  #stopped = false;
+  #inflight: Promise<unknown> | undefined;
+  readonly status: LoopStatus = { ticks: 0, lastTickAt: null, lastError: null, openOrders: 0, ordersWithKeys: 0, executed: 0, failedAttempts: 0, sendsPausedUntil: null, historyLoading: 0 };
 
   constructor(options: TriggerLoopOptions) {
     this.#o = { intervalMs: 5_000, log: console.log, minNotional: 0n, nowMs: Date.now, marketMaxAgeMs: 1_000, ...options };
   }
 
   start(): void {
+    this.#stopped = false;
     const run = async () => {
-      await this.tick();
-      this.#timer = setTimeout(run, this.#o.intervalMs);
+      this.#inflight = this.tick();
+      await this.#inflight;
+      if (!this.#stopped) this.#timer = setTimeout(run, this.#o.intervalMs);
     };
     void run();
   }
 
-  stop(): void {
+  /**
+   * Stops scheduling ticks and resolves once a tick in progress has finished, so no fill is in
+   * flight when it resolves. Used before the agent deletes its account on shutdown.
+   */
+  async stop(): Promise<void> {
+    this.#stopped = true;
     if (this.#timer) clearTimeout(this.#timer);
+    await this.#inflight;
   }
 
   /**
    * Keeps one round history per market with open orders, reaching back to the oldest open order on
    * it. The window depends on every open order, never on which legs are trailing stops. A market
-   * without open orders keeps no history. A read error on one market drops that market's history,
-   * so only its trailing legs wait ("loading"), and every other order still executes this tick.
+   * without open orders keeps no history. A read error on one market keeps what that market's history
+   * already holds (a sync that throws leaves it consistent) and tries again next tick, so its trailing
+   * legs at worst miss the newest rounds for a tick, and every other market is not touched. A new
+   * history is built only when the market's feed address changes.
    */
   async #syncHistories(): Promise<void> {
     const open = this.#o.book.open();
@@ -122,7 +140,6 @@ export class TriggerLoop {
         }
         await history.sync(oldest);
       } catch (error) {
-        this.#histories.delete(key);
         this.#o.log(`Feed history for ${key} failed: ${short(error, 160)}`);
         continue;
       }
@@ -191,7 +208,16 @@ export class TriggerLoop {
       const key = next.order.token.toLowerCase();
       const seen = markets.get(key);
       if (seen && !readSinceAttempt.has(key) && this.#o.nowMs() - seen.at >= this.#o.marketMaxAgeMs) {
-        const view = await this.#o.reader.marketStatus(next.order.token);
+        let view: MarketView;
+        try {
+          view = await this.#o.reader.marketStatus(next.order.token);
+        } catch (error) {
+          // Only this market waits: without a view its orders rank as "no-market" this tick.
+          this.#o.log(`Market status for ${key} failed: ${short(error, 160)}`);
+          markets.delete(key);
+          queue = this.#rank(orders.filter((o) => !tried.has(o.id)), markets, now, sessionOpen, reasons);
+          continue;
+        }
         markets.set(key, { view, at: this.#o.nowMs() });
         readSinceAttempt.add(key);
         if (!sameView(view, seen.view)) {
@@ -216,6 +242,23 @@ export class TriggerLoop {
     }
   }
 
+  /**
+   * How many open orders on a market of this agent wait for their market's round history, the same
+   * answer FeedHistory.peak gives a trailing leg. Asked for every order, never by leg kind. The book
+   * has already dropped expired orders.
+   */
+  #historyLoading(open: readonly TrackedOrder[]): number {
+    const markets = new Set(this.#o.tokens.map((t) => t.toLowerCase()));
+    let count = 0;
+    for (const order of open) {
+      const key = order.token.toLowerCase();
+      if (!markets.has(key)) continue;
+      const history = this.#histories.get(key);
+      if (!history || history.peak(order) === "loading") count++;
+    }
+    return count;
+  }
+
   /** One pass. Returns the wait reasons seen, one per order, for tests. */
   async tick(): Promise<Map<LoopWaitReason, number>> {
     const reasons = new Map<bigint, LoopWaitReason>();
@@ -228,7 +271,14 @@ export class TriggerLoop {
       await this.#syncHistories();
       const sessionOpen = this.#o.sessionOpen();
       const markets = new Map<string, { view: MarketView; at: number }>();
-      for (const token of this.#o.tokens) markets.set(token.toLowerCase(), { view: await this.#o.reader.marketStatus(token), at: this.#o.nowMs() });
+      for (const token of this.#o.tokens) {
+        // A failed read leaves this market out for the tick ("no-market" for its orders), not every market.
+        try {
+          markets.set(token.toLowerCase(), { view: await this.#o.reader.marketStatus(token), at: this.#o.nowMs() });
+        } catch (error) {
+          this.#o.log(`Market status for ${token.toLowerCase()} failed: ${short(error, 160)}`);
+        }
+      }
 
       await this.#fill(this.#o.book.open(), markets, now, sessionOpen, reasons);
       // Store lookups run after the fills, so an order whose legs are known never waits for the
@@ -244,6 +294,7 @@ export class TriggerLoop {
         executed: this.#o.executor.stats.executed,
         failedAttempts: this.#o.executor.stats.failed,
         sendsPausedUntil: paused === undefined ? null : new Date(paused).toISOString(),
+        historyLoading: this.#historyLoading(open),
         lastError: null,
       });
     } catch (error) {

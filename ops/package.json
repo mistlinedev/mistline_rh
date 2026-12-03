@@ -7,13 +7,16 @@
   "license": "Apache-2.0",
   "scripts": {
     "deploy:testnet": "node --experimental-strip-types --no-warnings scripts/deploy-testnet.ts",
+    "mainnet": "node --experimental-strip-types --no-warnings scripts/deploy-mainnet.ts",
+    "mainnet:rehearse": "node --experimental-strip-types --no-warnings scripts/rehearse-mainnet-fork.ts",
     "price": "node --experimental-strip-types --no-warnings scripts/set-price.ts",
     "order": "node --experimental-strip-types --no-warnings scripts/create-order.ts",
     "test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "execution": "node --experimental-strip-types --no-warnings scripts/show-execution.ts",
     "set-agent": "node --experimental-strip-types --no-warnings scripts/set-agent.ts",
-    "mirror": "node --experimental-strip-types --no-warnings scripts/mirror-price.ts"
+    "mirror": "node --experimental-strip-types --no-warnings scripts/mirror-price.ts",
+    "prune-envelopes": "node --experimental-strip-types --no-warnings scripts/prune-envelopes.ts"
   },
   "dependencies": {
     "@veilstop/shared": "0.1.0",

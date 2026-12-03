@@ -213,6 +213,8 @@ const FOOTER: { title: string; links: { href: string; label: string; external?: 
       { href: "/docs/#eligibility", label: "Eligibility" },
       { href: "/docs/#fees", label: "Fees" },
       { href: "/docs/#audit", label: "Audit status" },
+      { href: "/terms/", label: "Terms" },
+      { href: "/privacy/", label: "Privacy" },
     ],
   },
   { title: "Follow", links: [{ href: "https://x.com/mistlinefi", label: "X @mistlinefi", external: true }] },

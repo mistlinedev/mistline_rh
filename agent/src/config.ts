@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 
+import { DEFAULT_FLOOR_NEAR, DEFAULT_TARGET_NEAR } from "./funding.ts";
 import { parseSessionPolicy } from "./session.ts";
 
 const envFile = new URL("../.env", import.meta.url);
@@ -33,6 +34,8 @@ export const config = {
   sponsorPrivateKey: required("SPONSOR_PRIVATE_KEY"),
   nearNetwork: "testnet" as const,
   mpcContractId: process.env.MPC_CONTRACT_ID ?? "v1.signer-prod.testnet",
+  /** Pinned CKD domain public key of the MPC network, required in a TEE (see mpc-key.ts). */
+  mpcCkdPublicKey: process.env.MPC_CKD_PUBLIC_KEY,
   nearRpcUrls,
   nearRpcUrl: nearRpcUrls[0],
   robinhoodRpcUrl: process.env.ROBINHOOD_RPC_URL ?? "https://rpc.testnet.chain.robinhood.com",
@@ -52,6 +55,12 @@ export const config = {
   minNotionalUsd: nonNegative("MIN_NOTIONAL_USD", "1"),
   /** Flat wait after a failed simulation, which costs no signature. */
   simulationRetryMs: nonNegative("SIMULATION_RETRY_MS", "5000"),
+  /** How often the agent checks the agent contract for a rotated order key version (audit F-08). */
+  orderKeyRefreshMs: Math.max(60_000, nonNegative("ORDER_KEY_REFRESH_MS", "600000")),
+  /** NEAR the sponsor tops the agent account up to (was a flat 1.5 per boot), see funding.ts. */
+  fundTargetNear: nonNegative("AGENT_FUND_NEAR", String(DEFAULT_TARGET_NEAR)),
+  /** Below this NEAR balance the agent account is topped up to fundTargetNear. */
+  fundFloorNear: nonNegative("AGENT_FLOOR_NEAR", String(DEFAULT_FLOOR_NEAR)),
   /** Set to false to run the agent without the trigger loop (Stage 2 behaviour). */
   triggerLoop: process.env.TRIGGER_LOOP !== "false",
 };

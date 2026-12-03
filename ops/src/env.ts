@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { createPublicClient, createWalletClient, http, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { parseDeployment, robinhoodMainnet, robinhoodTestnet, SupabaseOrderStore, type Deployment, type OrderStore } from "@veilstop/shared";
+import { HttpEnvelopeUploader, parseDeployment, robinhoodMainnet, robinhoodTestnet, SupabaseOrderStore, type Deployment, type OrderStore } from "@veilstop/shared";
 import { FileOrderStore } from "@veilstop/shared/file-store";
 
 const envFile = new URL("../.env", import.meta.url);
@@ -46,8 +46,14 @@ export async function loadDeployment(): Promise<Deployment> {
   return parseDeployment(await readDeploymentDraft());
 }
 
-/** Supabase when configured, otherwise the shared local file the agent also reads. */
+/**
+ * Where `npm run order` uploads: the site's /api/envelopes Function when ENVELOPE_UPLOAD_URL is set
+ * (the only path once the anon insert is locked, audit F-12), Supabase directly with the anon key
+ * before that, otherwise the shared local file the agent also reads.
+ */
 export function orderStore(): { store: OrderStore; label: string } {
+  const endpoint = process.env.ENVELOPE_UPLOAD_URL;
+  if (endpoint) return { store: new HttpEnvelopeUploader({ endpoint, origin: new URL(endpoint).origin }), label: `upload ${new URL(endpoint).host}` };
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_ANON_KEY;
   if (url && key) return { store: new SupabaseOrderStore({ url, key }), label: "Supabase" };
@@ -55,8 +61,8 @@ export function orderStore(): { store: OrderStore; label: string } {
   return { store: new FileOrderStore(path), label: `file ${path}` };
 }
 
-/** Reads the agent's published order public key from the NEAR agent contract. */
-export async function agentOrderPublicKey(): Promise<Hex> {
+/** A no-argument view on the NEAR agent contract. */
+async function agentContractView(method: string): Promise<unknown> {
   const res = await fetch(process.env.NEAR_RPC_URL ?? "https://archival-rpc.testnet.fastnear.com", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -68,16 +74,25 @@ export async function agentOrderPublicKey(): Promise<Hex> {
         request_type: "call_function",
         finality: "final",
         account_id: required("AGENT_CONTRACT_ID"),
-        method_name: "get_order_public_key",
+        method_name: method,
         args_base64: Buffer.from("{}").toString("base64"),
       },
     }),
   });
   const body = (await res.json()) as { result?: { result: number[] }; error?: unknown };
   if (!body.result) throw new Error(`NEAR view failed: ${JSON.stringify(body.error)}`);
-  const value = JSON.parse(Buffer.from(body.result.result).toString("utf8")) as string | null;
-  if (!value || !/^0x[0-9a-f]{64}$/i.test(value)) throw new Error("agent has not published an order key yet");
-  return value as Hex;
+  return JSON.parse(Buffer.from(body.result.result).toString("utf8"));
+}
+
+/**
+ * The agent's current order key version and its published public key (audit F-08). Throws when the
+ * current version has no key yet, which is the window right after a rotation.
+ */
+export async function agentOrderPublicKey(): Promise<{ publicKey: Hex; version: number }> {
+  const [version, value] = await Promise.all([agentContractView("get_order_key_version"), agentContractView("get_order_public_key")]);
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) throw new Error(`agent contract answered order key version ${JSON.stringify(version)}`);
+  if (typeof value !== "string" || !/^0x[0-9a-f]{64}$/i.test(value)) throw new Error(`agent has not published order key v${version} yet`);
+  return { publicKey: value as Hex, version };
 }
 
 export function agentEvmAddress(): Address {

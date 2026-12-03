@@ -16,6 +16,8 @@ export const suite = new CipherSuite({
 });
 
 export const ENVELOPE_VERSION = 1;
+/** Highest order key version an envelope may name. Matches MAX_ORDER_KEY_VERSIONS in the agent contract. */
+export const MAX_ORDER_KEY_VERSION = 64;
 export const SUITE_ID = "DHKEM(X25519,HKDF-SHA256)/HKDF-SHA256/ChaCha20Poly1305";
 const INFO = new TextEncoder().encode("veilstop-order-v1");
 
@@ -27,6 +29,18 @@ export interface OrderEnvelope {
   enc: Hex;
   /** Ciphertext of the order payload. */
   ct: Hex;
+  /**
+   * Order key version the payload is sealed to (audit F-08). Missing in envelopes sealed before
+   * key versions, read as 1. Not authenticated: a wrong value only makes decryption fail.
+   */
+  kv?: number;
+}
+
+/** The order key version an envelope is sealed to. Throws on a value outside 1 to MAX_ORDER_KEY_VERSION. */
+export function envelopeKeyVersion(envelope: Partial<OrderEnvelope>): number {
+  const kv = envelope.kv ?? 1;
+  if (!Number.isInteger(kv) || kv < 1 || kv > MAX_ORDER_KEY_VERSION) throw new Error("bad order key version");
+  return kv;
 }
 
 interface Payload {
@@ -72,13 +86,15 @@ export async function deriveOrderKeyPair(ikm: Uint8Array): Promise<CryptoKeyPair
   return suite.kem.deriveKeyPair(ikm);
 }
 
-/** Encrypts one order leg to the agent key. Runs in the browser. */
+/** Encrypts one order leg to version `keyVersion` of the agent's order key. Runs in the browser. */
 export async function sealOrder(
   recipientPublicKey: CryptoKey,
   ctx: CommitmentContext,
   params: OrderParams,
   salt: Hex,
+  keyVersion = 1,
 ): Promise<{ commitment: Hex; envelope: OrderEnvelope }> {
+  envelopeKeyVersion({ kv: keyVersion });
   const commitment = computeCommitment(ctx, params, salt);
   const payload: Payload = {
     v: 1,
@@ -100,6 +116,7 @@ export async function sealOrder(
       suite: SUITE_ID,
       enc: bytesToHex(new Uint8Array(sealed.enc)),
       ct: bytesToHex(new Uint8Array(sealed.ct)),
+      kv: keyVersion,
     },
   };
 }

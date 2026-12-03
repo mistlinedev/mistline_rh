@@ -4,6 +4,8 @@
 // for byte, because the SDK checks the model's signature over the exact bytes. The chat itself is
 // encrypted to the attested model key in the browser, so this proxy only ever sees ciphertext.
 
+import { bucketOf, hostAllowed, networkKey, rpc } from "../edge/db.mjs";
+
 export const UPSTREAM = "https://cloud-api.near.ai/v1/";
 export const PREFIX = "/api/near-ai/v1/";
 export const MODEL = "z-ai/glm-5.3-flash";
@@ -25,27 +27,35 @@ const HEX64 = /^[0-9a-f]{64}$/i;
 const REPORT_QUERY = new Set(["model", "provider", "nonce", "include_tls_fingerprint", "signing_algo", "signing_address"]);
 const SIGNATURE_QUERY = new Set(["signing_algo"]);
 
-/** Best-effort per-address counters. Each edge instance counts on its own. */
+/** Best-effort per-address counters. Each edge instance counts on its own, the database limit below is global. */
 const buckets = new Map();
 
+export { bucketOf };
+
+/** The copilot's own NEAR AI key: a mainnet build reads only NEAR_AI_API_KEY_MAINNET, never the testnet key. */
+export const MAINNET_CHAIN_ID = 4663;
+export function apiKeyFor(env, chainId) {
+  const name = chainId === MAINNET_CHAIN_ID ? "NEAR_AI_API_KEY_MAINNET" : "NEAR_AI_API_KEY";
+  return env?.[name] || "";
+}
+
 /**
- * The rate-limit bucket of an address: the IPv4 address itself, or the /64 prefix of an IPv6 address.
- * IPv6 is expanded first, because a compressed prefix such as 2001:db8:0:0:: would otherwise put the
- * interface bits into the key and give one /64 thousands of buckets.
+ * A chat limiter backed by public.edge_rate_hit, one counter per network for every edge isolate.
+ * Answers "ok", "rate_limited" or "error". The caller keeps the isolate limit when it is "error",
+ * so a database outage never takes the copilot down, and the key's spend cap still bounds cost.
  */
-export function bucketOf(ip) {
-  const v = String(ip ?? "").trim().toLowerCase();
-  if (!v.includes(":")) return v;
-  const mapped = /^(?:0{0,4}:){0,5}(?:0{0,4}:)?ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v.replace(/^::/, "0::"));
-  if (mapped) return mapped[1];
-  const [head, tail] = v.split("::");
-  const hs = head ? head.split(":") : [];
-  const ts = tail !== undefined && tail !== "" ? tail.split(":") : [];
-  const groups = tail === undefined ? hs : [...hs, ...Array(Math.max(0, 8 - hs.length - ts.length)).fill("0"), ...ts];
-  return groups
-    .slice(0, 4)
-    .map((g) => (g.replace(/^0+/, "") || "0"))
-    .join(":");
+export function dbLimiter(db, ip, { fetch: send = fetch } = {}) {
+  return async () => {
+    try {
+      if (!db.hmacKey) return "error";
+      const key = await networkKey(db.hmacKey, "copilot", ip);
+      const res = await rpc(db, "edge_rate_hit", { p_token: db.token, p_scope: "copilot_chat", p_bucket: key }, { fetch: send, timeoutMs: 3000 });
+      if (res.status === 200 && (res.body === "ok" || res.body === "rate_limited")) return res.body;
+      return "error";
+    } catch {
+      return "error";
+    }
+  };
 }
 
 function limited(ip, kind, now) {
@@ -90,10 +100,12 @@ const isTokenCap = (v) => Number.isInteger(v) && v >= 1 && v <= MAX_TOKENS;
 
 /**
  * Handles one request under /api/near-ai/v1/. `apiKey` comes from the Pages secret in production
- * and from web/.dev.vars locally. Never logs bodies or the key.
+ * (apiKeyFor picks the name) and from web/.dev.vars locally. `limiter` is the optional database
+ * limit for chats (dbLimiter). Never logs bodies or the key.
  */
-export async function handle(request, { apiKey, ip = "", fetch: send = fetch, now = Date.now() } = {}) {
+export async function handle(request, { apiKey, ip = "", limiter, siteHosts, fetch: send = fetch, now = Date.now() } = {}) {
   try {
+    if (!hostAllowed(request, siteHosts)) return refuse(404, "not_found", "Unknown host");
     if (!apiKey) return refuse(503, "copilot_offline", "The copilot is not configured on this site");
     if (request.headers.get("sec-fetch-site") === "cross-site") return refuse(403, "cross_site", "Cross-site requests are refused");
     const url = new URL(request.url);
@@ -163,6 +175,9 @@ export async function handle(request, { apiKey, ip = "", fetch: send = fetch, no
     }
 
     if (limited(ip, kind, now)) return refuse(429, "rate_limited", "Too many copilot requests, try again in a few minutes");
+    if (kind === "chat" && limiter && (await limiter()) === "rate_limited") {
+      return refuse(429, "rate_limited", "Too many copilot requests, try again in a few minutes");
+    }
 
     const headers = new Headers({ authorization: `Bearer ${apiKey}` });
     for (const name of FORWARD_HEADERS) {

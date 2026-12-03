@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 // @ts-expect-error plain JS module shared with the Pages Function
-import { bucketOf, handle, MODEL } from "../src/near-ai/proxy.mjs";
+import { apiKeyFor, bucketOf, dbLimiter, handle, MAINNET_CHAIN_ID, MODEL } from "../src/near-ai/proxy.mjs";
 
 const ORIGIN = "https://mistline.pages.dev";
 const KEY64 = "ab".repeat(32);
@@ -117,4 +117,61 @@ test("200 chats from one /64 whose prefix holds zero groups are limited like one
     if (r.status === 429) limitedCount++;
   }
   assert.equal(limitedCount, 170);
+});
+
+test("a mainnet build reads only NEAR_AI_API_KEY_MAINNET, a testnet build only NEAR_AI_API_KEY", () => {
+  const env = { NEAR_AI_API_KEY: "test-key", NEAR_AI_API_KEY_MAINNET: "main-key" };
+  assert.equal(MAINNET_CHAIN_ID, 4663);
+  assert.equal(apiKeyFor(env, 4663), "main-key");
+  assert.equal(apiKeyFor(env, 46630), "test-key");
+  assert.equal(apiKeyFor({ NEAR_AI_API_KEY: "test-key" }, 4663), "", "no fallback to the testnet key on mainnet");
+  assert.equal(apiKeyFor({ NEAR_AI_API_KEY_MAINNET: "main-key" }, 46630), "");
+  assert.equal(apiKeyFor(undefined, 4663), "");
+});
+
+test("the database limiter refuses a chat the isolate would let through, and only chats ask it", async () => {
+  const u = upstream();
+  const ok = { model: MODEL, max_tokens: 600, messages: [] };
+  let asked = 0;
+  const limiter = async () => {
+    asked++;
+    return "rate_limited";
+  };
+  assert.equal((await handle(chat(ok), { apiKey: "k", ip: "4.4.4.4", limiter, fetch: u.fetch, now: 1 })).status, 429);
+  assert.equal((await handle(new Request(`${ORIGIN}/api/near-ai/v1/model/${encodeURIComponent(MODEL)}`), { apiKey: "k", ip: "4.4.4.4", limiter, fetch: u.fetch, now: 1 })).status, 200);
+  assert.equal(asked, 1);
+  assert.equal(u.calls.length, 1, "the refused chat never reached upstream");
+  for (const answer of ["ok", "error"]) {
+    const r = await handle(chat(ok), { apiKey: "k", ip: "4.4.4.5", limiter: async () => answer, fetch: u.fetch, now: 1 });
+    assert.equal(r.status, 200, `limiter ${answer} keeps the isolate limit only`);
+  }
+});
+
+test("dbLimiter calls edge_rate_hit with a keyed bucket and maps failures to error", async () => {
+  const db = { url: "https://db.example", anonKey: "anon", token: "t".repeat(40), hmacKey: "h".repeat(40) };
+  const calls: Array<{ url: string; body: string }> = [];
+  const answering = (body: unknown, status = 200) => async (url: string, init: RequestInit) => {
+    calls.push({ url, body: String(init.body) });
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  };
+  assert.equal(await dbLimiter(db, "5.5.5.5", { fetch: answering("ok") })(), "ok");
+  assert.equal(calls[0].url, "https://db.example/rest/v1/rpc/edge_rate_hit");
+  const args = JSON.parse(calls[0].body);
+  assert.equal(args.p_scope, "copilot_chat");
+  assert.match(args.p_bucket, /^[0-9a-f]{64}$/);
+  assert.ok(!calls[0].body.includes("5.5.5.5"));
+  assert.ok(!calls[0].body.includes(db.hmacKey), "the HMAC key never reaches the database");
+  assert.equal(await dbLimiter({ ...db, hmacKey: "" }, "5.5.5.5", { fetch: answering("ok") })(), "error", "no HMAC key, no database count");
+  assert.equal(calls.length, 1);
+  assert.equal(await dbLimiter(db, "5.5.5.5", { fetch: answering("rate_limited") })(), "rate_limited");
+  assert.equal(await dbLimiter(db, "5.5.5.5", { fetch: answering("forbidden") })(), "error");
+  assert.equal(await dbLimiter(db, "5.5.5.5", { fetch: answering({ message: "x" }, 500) })(), "error");
+  assert.equal(await dbLimiter(db, "5.5.5.5", { fetch: async () => { throw new Error("down"); } })(), "error");
+});
+
+test("SITE_HOSTS keeps the copilot proxy off the pages.dev host", async () => {
+  const u = upstream();
+  const ok = { model: MODEL, max_tokens: 600, messages: [] };
+  assert.equal((await handle(chat(ok), { apiKey: "k", ip: "6.6.6.6", siteHosts: "mistline.tech", fetch: u.fetch, now: 1 })).status, 404);
+  assert.equal((await handle(chat(ok), { apiKey: "k", ip: "6.6.6.6", siteHosts: "mistline.pages.dev", fetch: u.fetch, now: 1 })).status, 200);
 });

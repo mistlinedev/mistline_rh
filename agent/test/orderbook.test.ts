@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import type { Hex } from "viem";
 
 import { OrderBook } from "../src/orderbook.ts";
-import { agentKey, CHAIN_ID, ESCROW, FakeReader, MemoryStore, OWNER, placeOrder } from "./fixtures.ts";
+import { agentKey, v1Key, CHAIN_ID, ESCROW, FakeReader, MemoryStore, OWNER, placeOrder } from "./fixtures.ts";
 
 async function setup() {
   const reader = new FakeReader();
   const store = new MemoryStore();
   let clock = 0;
-  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: (await agentKey()).pair.privateKey, keyRetryMs: 1000, now: () => clock });
+  const book = new OrderBook({ reader, store, chainId: CHAIN_ID, escrow: ESCROW, orderKey: v1Key((await agentKey()).pair.privateKey), keyRetryMs: 1000, now: () => clock });
   return { reader, store, book, tick: (ms: number) => (clock += ms) };
 }
 

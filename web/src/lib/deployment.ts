@@ -1,12 +1,15 @@
 import { getAddress, type Address } from "viem";
 
 import data from "../generated/deployment.json";
+import type { Reproduced } from "./reproduce.ts";
 
 export interface WebMarket {
   symbol: string;
   token: Address;
   feed: Address;
   pool: Address;
+  /** True when the Stock Token is the pool's token0, so a sell swaps zero for one. */
+  stockIsToken0: boolean;
 }
 
 export interface TeeMeasurements {
@@ -29,6 +32,7 @@ export const deployment = {
     token: getAddress(m.token),
     feed: getAddress(m.feed),
     pool: getAddress(m.pool),
+    stockIsToken0: Boolean(m.stockIsToken0),
   })) as WebMarket[],
   near: data.near,
   tee: {
@@ -37,6 +41,12 @@ export const deployment = {
     measurements: data.tee.measurements as TeeMeasurements,
     /** get_order_public_key pinned by `npm run sync`, absent when the sync had none (audit F-10). */
     orderPublicKey: (data.tee as { orderPublicKey?: string }).orderPublicKey,
+    /** get_order_key_version pinned by `npm run sync` together with the key (audit F-08). */
+    orderKeyVersion: (data.tee as { orderKeyVersion?: number }).orderKeyVersion,
+    /** The CVM's public /status page, pinned at sync and read through /api/agent-status (audit F-05). */
+    statusUrl: (data.tee as { statusUrl?: string }).statusUrl,
+    /** The dstack-mr reproduction recorded by `npm run measurements -- --record` in agent/ (MAINNET.md M2). */
+    reproduced: (data.tee as { reproduced?: Reproduced }).reproduced,
   },
 };
 

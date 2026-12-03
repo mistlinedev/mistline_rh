@@ -22,13 +22,18 @@ interface MarketSpec {
   mainnetFeed: Address;
   /** Liquidity the pool is seeded with: USDG below the start price, stock above it, each `width` ticks wide. */
   seed: { usdg: string; stock: string; width: number };
-  /** Sell caps in stock units, about 2,000 USD per order at the price when the market was added. */
+  /** Sell caps in stock units. */
   sell: { maxOrder: string; maxOpen: string; minOrder: string };
+  /** Buy caps in USDG. */
+  buy: { maxOrder: string; maxOpen: string; minOrder: string };
 }
 
 // Testnet markets: the faucet's stock tokens that have a mainnet Chainlink feed to mirror (NFLX has none).
-// TSLA keeps the values it was deployed with. The later markets get a narrower two-sided seed (about
-// 10 percent each side) so a fill near the price finds depth.
+// TSLA keeps the values it was deployed with. The later markets have a narrow two-sided seed (5,000
+// USDG and 15 tokens, about 10 percent each side), so their per-order caps are what that seed fills
+// at the ticket's default 1 percent slippage (review V6-09), and the open caps about four orders.
+// A market stays closed to new orders until its caps are set. minOrder keeps dust orders from costing
+// the agent a signed fill each (audit F-01). Changed caps are written again on the next run.
 const MARKETS: MarketSpec[] = [
   {
     symbol: "TSLA",
@@ -36,32 +41,33 @@ const MARKETS: MarketSpec[] = [
     mainnetFeed: mainnetAddresses.markets.TSLA.feed,
     seed: { usdg: "2000000", stock: "1", width: 2220 },
     sell: { maxOrder: "5", maxOpen: "50", minOrder: "0.01" },
+    buy: { maxOrder: "2000", maxOpen: "20000", minOrder: "5" },
   },
   {
     symbol: "AMZN",
     token: "0x5884aD2f920c162CFBbACc88C9C51AA75eC09E02",
     mainnetFeed: "0xD5a1508ceD74c084eBf3cBe853e2C968fB2a651C",
     seed: { usdg: "5000", stock: "15", width: 960 },
-    sell: { maxOrder: "8", maxOpen: "80", minOrder: "0.02" },
+    sell: { maxOrder: "2.5", maxOpen: "10", minOrder: "0.02" },
+    buy: { maxOrder: "500", maxOpen: "2000", minOrder: "5" },
   },
   {
     symbol: "PLTR",
     token: "0x1FBE1a0e43594b3455993B5dE5Fd0A7A266298d0",
     mainnetFeed: "0x820ABedFF239034956B7A9d2F0a331f9F075eB4c",
     seed: { usdg: "5000", stock: "15", width: 960 },
-    sell: { maxOrder: "12", maxOpen: "120", minOrder: "0.03" },
+    sell: { maxOrder: "4", maxOpen: "16", minOrder: "0.03" },
+    buy: { maxOrder: "350", maxOpen: "1400", minOrder: "5" },
   },
   {
     symbol: "AMD",
     token: "0x71178BAc73cBeb415514eB542a8995b82669778d",
     mainnetFeed: "0x943A29E7ae51A4798823ca9eEd2ed533B2A22C72",
     seed: { usdg: "5000", stock: "15", width: 960 },
-    sell: { maxOrder: "4", maxOpen: "40", minOrder: "0.01" },
+    sell: { maxOrder: "1.5", maxOpen: "6", minOrder: "0.01" },
+    buy: { maxOrder: "900", maxOpen: "3600", minOrder: "5" },
   },
 ];
-// Buy caps in USDG, the same for every market. A market stays closed to new orders until its caps are
-// set. minOrder keeps dust orders from costing the agent a signed fill each (audit F-01).
-const BUY_CAPS = { maxOrder: parseUnits("2000", 6), maxOpen: parseUnits("20000", 6), minOrder: parseUnits("5", 6) };
 // Seconds a queued market or agent change waits (the escrow's changeDelay, fixed at deploy). Short on
 // testnet so a change can be rehearsed in one sitting. Mainnet uses 48 hours.
 const CHANGE_DELAY = 600n;
@@ -79,8 +85,18 @@ const draft = await readDeploymentDraft();
 draft.network = "robinhood-testnet";
 draft.chainId = publicClient.chain.id;
 draft.deployer = deployer;
-draft.agent = agentEvmAddress();
 draft.multicall3 = MULTICALL3;
+// The agent the escrow accepts is the truth once it exists: the environment can be behind a change
+// set-agent made, and the deployment file goes into the agent image (review V6-07).
+if (draft.escrow) {
+  const onChain = (await publicClient.readContract({ address: draft.escrow, abi: veilstopEscrowAbi, functionName: "agent" })) as Address;
+  if (onChain.toLowerCase() !== agentEvmAddress().toLowerCase()) {
+    throw new Error(`the escrow's agent is ${onChain}, AGENT_EVM_ADDRESS is ${agentEvmAddress()}: fix the environment or finish the change with npm run set-agent`);
+  }
+  draft.agent = onChain;
+} else {
+  draft.agent = agentEvmAddress();
+}
 draft.markets ??= {};
 const save = () => writeDeploymentDraft(draft);
 
@@ -159,8 +175,32 @@ async function feedUpdater(): Promise<Address> {
   return (await publicClient.readContract({ address: first, abi: feedAbi, functionName: "updater" })) as Address;
 }
 
-// 2. Per market: feed, pool, liquidity, then the escrow market and its caps.
+const sideCaps = (side: { maxOrder: string; maxOpen: string; minOrder: string }, decimals: number) => ({
+  maxOrder: parseUnits(side.maxOrder, decimals),
+  maxOpen: parseUnits(side.maxOpen, decimals),
+  minOrder: parseUnits(side.minOrder, decimals),
+});
+const sameCaps = (a: { maxOrder: bigint; maxOpen: bigint; minOrder: bigint }, b: { maxOrder: bigint; maxOpen: bigint; minOrder: bigint }) =>
+  a.maxOrder === b.maxOrder && a.maxOpen === b.maxOpen && a.minOrder === b.minOrder;
+
+// 2. Per market: feed, pool, liquidity, then the escrow market and its caps. A failure on one market
+// is reported and the next market still runs.
+const failed: string[] = [];
 for (const spec of MARKETS) {
+  try {
+    await deployMarket(spec);
+  } catch (error) {
+    failed.push(spec.symbol);
+    console.error(`  ${spec.symbol} failed: ${String(error).split("\n")[0]}`);
+  }
+}
+console.log(`Escrow ${draft.escrow} at block ${draft.escrowBlock}`);
+if (failed.length > 0) {
+  console.error(`Markets that need another run: ${failed.join(", ")}`);
+  process.exit(1);
+}
+
+async function deployMarket(spec: MarketSpec): Promise<void> {
   const market = (draft.markets[spec.symbol] ??= { symbol: spec.symbol, token: spec.token, fee: FEE });
   if (String(market.token).toLowerCase() !== spec.token.toLowerCase()) throw new Error(`${spec.symbol} token in the deployment file is ${market.token}, not ${spec.token}`);
   market.mainnetFeed = spec.mainnetFeed;
@@ -215,25 +255,35 @@ for (const spec of MARKETS) {
     await save();
   }
 
-  const current = (await publicClient.readContract({ address: draft.escrow, abi: veilstopEscrowAbi, functionName: "getMarket", args: [spec.token] })) as { enabled: boolean };
-  if (!current.enabled) {
+  type ChainMarket = { enabled: boolean; feed: Address; maxStaleness: number; maxDeviationBps: number; maxSlippageBps: number; checkOraclePaused: boolean };
+  const getMarket = async () => (await publicClient.readContract({ address: draft.escrow, abi: veilstopEscrowAbi, functionName: "getMarket", args: [spec.token] })) as ChainMarket;
+  let current = await getMarket();
+  if (current.feed === zeroAddress) {
     await write(draft.escrow, veilstopEscrowAbi as Abi, "setMarket", [spec.token, { feed: market.feed, pool: market.pool, ...MARKET }], `setMarket ${spec.symbol}`);
+    current = await getMarket();
+  } else if (!current.enabled) {
+    console.log(`  ${spec.symbol} is disabled on the escrow, left as it is (enableMarket turns it back on)`);
   }
-  market.config = MARKET;
+  // What the chain holds, not the constants: the mirror reads maxStaleness from this file.
+  market.config = {
+    maxStaleness: Number(current.maxStaleness),
+    maxDeviationBps: Number(current.maxDeviationBps),
+    maxSlippageBps: Number(current.maxSlippageBps),
+    checkOraclePaused: current.checkOraclePaused,
+  };
   await save();
 
-  const sell = { maxOrder: parseUnits(spec.sell.maxOrder, 18), maxOpen: parseUnits(spec.sell.maxOpen, 18), minOrder: parseUnits(spec.sell.minOrder, 18) };
-  const caps = (await publicClient.readContract({ address: draft.escrow, abi: veilstopEscrowAbi, functionName: "getCaps", args: [spec.token] })) as {
-    sell: { maxOpen: bigint };
-    buy: { maxOpen: bigint };
-  };
-  if (caps.sell.maxOpen === 0n && caps.buy.maxOpen === 0n) {
-    await write(draft.escrow, veilstopEscrowAbi as Abi, "setCaps", [spec.token, sell, BUY_CAPS], `setCaps ${spec.symbol}`);
+  const sell = sideCaps(spec.sell, 18);
+  const buy = sideCaps(spec.buy, 6);
+  type ChainCaps = { sell: { maxOrder: bigint; maxOpen: bigint; minOrder: bigint }; buy: { maxOrder: bigint; maxOpen: bigint; minOrder: bigint } };
+  const getCaps = async () => (await publicClient.readContract({ address: draft.escrow, abi: veilstopEscrowAbi, functionName: "getCaps", args: [spec.token] })) as ChainCaps;
+  let caps = await getCaps();
+  if (!sameCaps(caps.sell, sell) || !sameCaps(caps.buy, buy)) {
+    await write(draft.escrow, veilstopEscrowAbi as Abi, "setCaps", [spec.token, sell, buy], `setCaps ${spec.symbol}`);
+    caps = await getCaps();
   }
-  market.caps = {
-    sell: { maxOrder: sell.maxOrder.toString(), maxOpen: sell.maxOpen.toString(), minOrder: sell.minOrder.toString() },
-    buy: { maxOrder: BUY_CAPS.maxOrder.toString(), maxOpen: BUY_CAPS.maxOpen.toString(), minOrder: BUY_CAPS.minOrder.toString() },
-  };
+  const text = (s: { maxOrder: bigint; maxOpen: bigint; minOrder: bigint }) => ({ maxOrder: s.maxOrder.toString(), maxOpen: s.maxOpen.toString(), minOrder: s.minOrder.toString() });
+  market.caps = { sell: text(caps.sell), buy: text(caps.buy) };
   await save();
 
   const status = (await publicClient.readContract({ address: draft.escrow, abi: veilstopEscrowAbi, functionName: "marketStatus", args: [spec.token] })) as {
@@ -245,4 +295,3 @@ for (const spec of MARKETS) {
   };
   console.log(`  enabled ${status.enabled}, fresh ${status.fresh}, within band ${status.withinBand}, feed ${formatUnits(status.feedPrice, 8)}, pool ${formatUnits(status.poolPrice, 8)}`);
 }
-console.log(`Escrow ${draft.escrow} at block ${draft.escrowBlock}`);

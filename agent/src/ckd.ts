@@ -8,8 +8,13 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import bs58 from "bs58";
 
-/** Must equal ORDER_KEY_PATH in near-agent-contract/src/veilstop.rs. */
-export const ORDER_KEY_PATH = "veilstop/order-key/v1";
+/** Must equal order_key_path in near-agent-contract/src/veilstop.rs. */
+export function orderKeyPath(version: number): string {
+  if (!Number.isInteger(version) || version < 1) throw new Error(`bad order key version ${version}`);
+  return `veilstop/order-key/v${version}`;
+}
+/** Version 1, the path every key before rotation existed used. */
+export const ORDER_KEY_PATH = orderKeyPath(1);
 /** HKDF info for the order key. Another purpose must use another info string. */
 export const ORDER_KEY_INFO = "veilstop-order-key-v1";
 export const CKD_DOMAIN_ID = 2;

@@ -443,6 +443,19 @@ export const veilstopEscrowAbi = [
   },
   {
     "type": "function",
+    "name": "enableMarket",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "execute",
     "inputs": [
       {
@@ -1573,6 +1586,19 @@ export const veilstopEscrowAbi = [
   },
   {
     "type": "event",
+    "name": "MarketEnabled",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "MarketUpdated",
     "inputs": [
       {
@@ -2032,6 +2058,17 @@ export const veilstopEscrowAbi = [
         "name": "trailBps",
         "type": "uint16",
         "internalType": "uint16"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "MarketAlreadyEnabled",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "address"
       }
     ]
   },

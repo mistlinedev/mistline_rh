@@ -6,29 +6,111 @@
 //   ... scripts/agent-watch.ts --dry      decide and print, sends nothing and keeps the state
 // Env: AGENT_CONTRACT_ID (default from DEPLOYMENT_FILE agentTee.contractId), DEPLOYMENT_FILE,
 // WATCH_STATE_FILE (default ~/.local/state/mistline-agent-watch.json), TELEGRAM_BOT_TOKEN,
-// TELEGRAM_CHAT_ID, STATUS_URL (optional, the CVM's /status), STALE_TICK_SECONDS (default 180).
+// TELEGRAM_CHAT_ID, STATUS_URL (optional, the CVM's /status), STALE_TICK_SECONDS (default 180),
+// HISTORY_LOADING_MINUTES (default 10), NEAR_RPC_URL (optional, tried first).
+// M3 checks (src/watch-checks.ts): ROBINHOOD_RPC_URL (default the public RPC of the deployment's
+// chain), AGENT_EVM_ADDRESS (default the deployment's agent) with AGENT_MIN_ETH (default 0.001),
+// SPONSOR_ACCOUNT_ID (the check is off when unset) with SPONSOR_MIN_NEAR (default 3), and every
+// market's feed from the deployment file with FEED_STALE_MINUTES (default 420, set "420,AAPL=600"
+// on the VPS for AAPL's longer gaps) counted in FEED_HOURS (regular, the default, or extended).
+// Throws at start when markets or an agent address need a Robinhood Chain RPC and none resolves.
 // The token is read from the environment and never printed.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { decide, isValidEntry, parseLiveStatus, parseState, staleTickMs, type AgentEntry, type LiveCheck, type LiveStatus } from "../src/agent-watch.ts";
+import { decide, historyLoadingMs, isValidEntry, parseLiveStatus, parseState, staleTickMs, type AgentEntry, type LiveCheck, type LiveStatus } from "../src/agent-watch.ts";
+import {
+  chainRpcUrl,
+  decideChecks,
+  decodeLatestRound,
+  DEFAULT_AGENT_MIN_ETH,
+  DEFAULT_SPONSOR_MIN_NEAR,
+  formatUnits,
+  parseFeedLimits,
+  parseMarketHours,
+  parseUnits,
+  type ChecksConfig,
+  type FeedReading,
+} from "../src/watch-checks.ts";
 
-const RPC_URLS = ["https://archival-rpc.testnet.fastnear.com", "https://rpc.testnet.fastnear.com", "https://rpc.testnet.near.org"];
+const NEAR_RPC_URLS = [process.env.NEAR_RPC_URL, "https://archival-rpc.testnet.fastnear.com", "https://rpc.testnet.fastnear.com", "https://rpc.testnet.near.org"].filter((u): u is string => !!u);
 const STATUS_TIMEOUT_MS = 10_000;
 const dry = process.argv.includes("--dry");
 
+interface DeploymentFile {
+  chainId?: number;
+  agent?: string;
+  agentTee?: { contractId?: string };
+  markets?: Record<string, { symbol?: string; feed?: string }>;
+}
+
+const deploymentPath = process.env.DEPLOYMENT_FILE ?? new URL("../../deployments/robinhood-testnet.json", import.meta.url).pathname;
+function loadDeployment(): DeploymentFile | undefined {
+  try {
+    return JSON.parse(readFileSync(deploymentPath, "utf8")) as DeploymentFile;
+  } catch {
+    return undefined;
+  }
+}
+const deployment = loadDeployment();
+
 function contractId(): string {
   if (process.env.AGENT_CONTRACT_ID) return process.env.AGENT_CONTRACT_ID;
-  const file = process.env.DEPLOYMENT_FILE ?? new URL("../../deployments/robinhood-testnet.json", import.meta.url).pathname;
-  const id = JSON.parse(readFileSync(file, "utf8"))?.agentTee?.contractId;
-  if (typeof id !== "string") throw new Error(`no agentTee.contractId in ${file}`);
+  const id = deployment?.agentTee?.contractId;
+  if (typeof id !== "string") throw new Error(`no agentTee.contractId in ${deploymentPath}`);
   return id;
+}
+
+/** One NEAR view query on the first RPC that answers, undefined when none does. */
+async function nearQuery(params: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
+  for (const url of NEAR_RPC_URLS) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { finality: "final", ...params } }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as { result?: Record<string, unknown> };
+      if (json.result && !("error" in json.result)) return json.result;
+    } catch {
+      // Next RPC.
+    }
+  }
+  return undefined;
+}
+
+/** Available NEAR of an account in yocto: the balance less what its storage locks (1e19 yocto a byte). */
+async function nearAvailable(account: string): Promise<bigint | undefined> {
+  const r = await nearQuery({ request_type: "view_account", account_id: account });
+  if (typeof r?.amount !== "string" || typeof r.storage_usage !== "number") return undefined;
+  const amount = BigInt(r.amount);
+  const locked = BigInt(r.storage_usage) * 10n ** 19n;
+  return amount > locked ? amount - locked : 0n;
+}
+
+/** One Robinhood Chain JSON-RPC call, undefined on any failure. */
+async function chainCall(url: string, method: string, params: unknown[]): Promise<string | undefined> {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return undefined;
+    const json = (await res.json()) as { result?: unknown };
+    return typeof json.result === "string" ? json.result : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function getAgents(account: string): Promise<AgentEntry[] | undefined> {
   const args = Buffer.from("{}").toString("base64");
-  for (const url of RPC_URLS) {
+  for (const url of NEAR_RPC_URLS) {
     try {
       const res = await fetch(url, {
         method: "POST",
@@ -95,10 +177,52 @@ const prev = parseState(saved);
 const account = contractId();
 const liveUrl = statusUrl();
 const staleMs = staleTickMs(process.env.STALE_TICK_SECONDS);
-const [agents, liveStatus] = await Promise.all([getAgents(account), liveUrl ? getStatus(liveUrl) : Promise.resolve(undefined)]);
+const loadingMs = historyLoadingMs(process.env.HISTORY_LOADING_MINUTES);
+
+// M3 checks. Config errors throw here, before anything is read or sent.
+const agentAddress = process.env.AGENT_EVM_ADDRESS?.trim() || deployment?.agent;
+const sponsorAccount = process.env.SPONSOR_ACCOUNT_ID?.trim();
+const markets = Object.entries(deployment?.markets ?? {}).flatMap(([key, m]) => (typeof m.feed === "string" ? [{ symbol: m.symbol ?? key, feed: m.feed }] : []));
+const rpcUrl = chainRpcUrl(process.env.ROBINHOOD_RPC_URL, deployment?.chainId, markets.length, agentAddress);
+const checksConfig: ChecksConfig = {
+  agentEth: rpcUrl && agentAddress ? { address: agentAddress, minWei: parseUnits(process.env.AGENT_MIN_ETH || DEFAULT_AGENT_MIN_ETH, 18, "AGENT_MIN_ETH") } : undefined,
+  sponsor: sponsorAccount ? { account: sponsorAccount, minYocto: parseUnits(process.env.SPONSOR_MIN_NEAR || DEFAULT_SPONSOR_MIN_NEAR, 24, "SPONSOR_MIN_NEAR") } : undefined,
+  feedLimitMs: parseFeedLimits(process.env.FEED_STALE_MINUTES),
+  marketHours: parseMarketHours(process.env.FEED_HOURS),
+};
+
+async function agentEth(): Promise<bigint | undefined> {
+  if (!checksConfig.agentEth || !rpcUrl) return undefined;
+  const hex = await chainCall(rpcUrl, "eth_getBalance", [checksConfig.agentEth.address, "latest"]);
+  return hex && /^0x[0-9a-fA-F]+$/.test(hex) ? BigInt(hex) : undefined;
+}
+
+async function feedReadings(): Promise<FeedReading[]> {
+  if (!rpcUrl) return [];
+  // latestRoundData(), one call per market in sequence, few markets.
+  const out: FeedReading[] = [];
+  for (const m of markets) {
+    const hex = await chainCall(rpcUrl, "eth_call", [{ to: m.feed, data: "0xfeaf968c" }, "latest"]);
+    out.push({ symbol: m.symbol, updatedAtSec: hex ? decodeLatestRound(hex)?.updatedAtSec : undefined });
+  }
+  return out;
+}
+
+const [agents, liveStatus, agentEthWei, sponsorYocto, feeds] = await Promise.all([
+  getAgents(account),
+  liveUrl ? getStatus(liveUrl) : Promise.resolve(undefined),
+  agentEth(),
+  sponsorAccount ? nearAvailable(sponsorAccount) : Promise.resolve(undefined),
+  feedReadings(),
+]);
 const now = Date.now();
-const check: LiveCheck | undefined = liveUrl ? { status: liveStatus, staleTickMs: staleMs } : undefined;
-const { state, message, live } = decide(prev, agents, now, check);
+const check: LiveCheck | undefined = liveUrl ? { status: liveStatus, staleTickMs: staleMs, historyLoadingMs: loadingMs } : undefined;
+const watch = decide(prev, agents, now, check);
+const checks = decideChecks(watch.state.checks ?? {}, { agentEthWei, sponsorYocto, feeds }, now, checksConfig);
+const state = { ...watch.state, checks: checks.state };
+const lines = [watch.message, ...checks.lines].filter((l): l is string => !!l);
+const message = lines.length ? lines.join("\n") : undefined;
+const live = watch.live;
 
 let sent = false;
 if (message && !dry) sent = await send(message);
@@ -124,5 +248,11 @@ console.log(
     staleTickSec: liveUrl ? staleMs / 1000 : null,
     statusFailures: state.statusFailures ?? 0,
     lastError: liveStatus?.lastError ?? null,
+    historyLoading: liveStatus?.historyLoading ?? null,
+    loadingSince: state.loadingSinceMs === undefined ? null : new Date(state.loadingSinceMs).toISOString(),
+    agentEth: agentEthWei === undefined ? null : formatUnits(agentEthWei, 18, 6),
+    sponsorNear: sponsorYocto === undefined ? null : formatUnits(sponsorYocto, 24, 3),
+    feedAgeMin: Object.fromEntries(feeds.map((f) => [f.symbol, f.updatedAtSec === undefined ? null : Math.round((now / 1000 - f.updatedAtSec) / 60)])),
+    staleFeeds: checks.state.staleFeeds ?? [],
   }),
 );

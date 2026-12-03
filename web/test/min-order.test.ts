@@ -144,3 +144,11 @@ test("an escrow without getCaps still reads as no caps, and other failures are n
   assert.equal(isShortCapsResult(wrap(network)), false);
   assert.equal(isShortCapsResult(new Error("timeout")), false);
 });
+
+test("preflight stops an order whose sealed slippage is above the market's limit now", async () => {
+  const { preflightProblem } = await import("../src/lib/preflight.ts");
+  const state = { paused: false, enabled: true, maxSlippageBps: 300 };
+  assert.match(preflightProblem(state, false, 10n ** 18n, 500) ?? "", /slippage limit is now 3%, below the 5% you picked/);
+  assert.equal(preflightProblem(state, false, 10n ** 18n, 300), null);
+  assert.equal(preflightProblem({ paused: false, enabled: true }, false, 10n ** 18n, 500), null, "an escrow read without the limit does not block");
+});

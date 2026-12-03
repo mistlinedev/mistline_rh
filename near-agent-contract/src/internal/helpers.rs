@@ -8,6 +8,8 @@ pub enum AgentRemovalReason {
     InvalidMeasurements,
     InvalidPpid,
     NotWhitelistedForLocal,
+    /// The agent removed itself with `unregister_agent` (clean shutdown).
+    SelfRemoval,
 }
 
 impl Contract {

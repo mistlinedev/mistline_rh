@@ -3,12 +3,12 @@
 // browser, upload the ciphertext, then escrow the tokens (USDG for a buy order) behind the
 // commitments. The trigger never leaves this tab in the clear.
 import { erc20Abi, parseEventLogs, type Address, type Hex, type WalletClient } from "viem";
-import { importPublicKey, randomSalt, sealOrder, SupabaseOrderStore, veilstopEscrowAbi, type OrderParams } from "@veilstop/shared";
+import { HttpEnvelopeUploader, importPublicKey, randomSalt, sealOrder, veilstopEscrowAbi, type OrderParams } from "@veilstop/shared";
 
 import { chain, publicClient } from "./chain.ts";
 import { deployment, type WebMarket } from "./deployment.ts";
 import { readAllowance, readPreflight } from "./escrow.ts";
-import { getOrderPublicKey } from "./near.ts";
+import { getOrderKeyVersion, getOrderPublicKey } from "./near.ts";
 import { preflightProblem } from "./preflight.ts";
 import { saveSecrets } from "./secrets.ts";
 
@@ -41,11 +41,13 @@ export interface CreateResult {
   hash: Hex;
 }
 
-function store(): SupabaseOrderStore {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) throw new Error("This build has no order store configured");
-  return new SupabaseOrderStore({ url, key });
+/**
+ * Uploads go through the site's /api/envelopes Function (audit F-12), which checks the row and limits
+ * uploads per network and per owner. The bundle carries no Supabase key.
+ */
+export const ENVELOPE_ENDPOINT = "/api/envelopes";
+function store(): HttpEnvelopeUploader {
+  return new HttpEnvelopeUploader({ endpoint: ENVELOPE_ENDPOINT });
 }
 
 async function confirm(hash: Hex): Promise<void> {
@@ -62,11 +64,12 @@ export async function createOrder(req: CreateRequest): Promise<CreateResult> {
   // Fresh reads before anything is sealed, uploaded or approved: an order the escrow would refuse
   // (paused, market off, over a cap) stops here instead of after the approve.
   req.onStep("check");
-  const problem = preflightProblem(await readPreflight(market.token), buy, amount);
+  const slippageBps = Math.max(...legs.map((leg) => leg.slippageBps));
+  const problem = preflightProblem(await readPreflight(market.token), buy, amount, slippageBps);
   if (problem) throw new Error(problem);
 
   req.onStep("key");
-  const orderKey = await getOrderPublicKey();
+  const [orderKey, keyVersion] = await Promise.all([getOrderPublicKey(), getOrderKeyVersion()]);
   if (!orderKey) throw new Error("The agent has not published an order key yet, so orders cannot be encrypted");
   const recipient = await importPublicKey(orderKey as Hex);
 
@@ -77,7 +80,7 @@ export async function createOrder(req: CreateRequest): Promise<CreateResult> {
   const sealed = [];
   for (const params of legs) {
     const salt = randomSalt();
-    const { commitment, envelope } = await sealOrder(recipient, ctx, params, salt);
+    const { commitment, envelope } = await sealOrder(recipient, ctx, params, salt, keyVersion);
     sealed.push({ params, salt, commitment, envelope });
   }
   // Saved before anything leaves the tab, so a failed upload or a closed wallet popup never

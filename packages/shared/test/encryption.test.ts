@@ -4,6 +4,7 @@ import type { Hex } from "viem";
 
 import {
   deriveOrderKeyPair,
+  envelopeKeyVersion,
   exportPublicKey,
   importPublicKey,
   openOrder,
@@ -108,4 +109,23 @@ test("params that do not hash to the commitment are rejected even if they decryp
     return { ...fake.envelope, enc: toHex(sealed.enc), ct: toHex(sealed.ct) };
   })();
   await assert.rejects(openOrder(pair.privateKey, ctx, realCommitment, forged), /does not match commitment/);
+});
+
+test("audit F-08: the envelope names its order key version, 1 by default", async () => {
+  const { pair, publicHex } = await agentKeys();
+  const browserKey = await importPublicKey(publicHex);
+  const v1 = await sealOrder(browserKey, ctx, params, salt);
+  assert.equal(v1.envelope.kv, 1);
+  const v3 = await sealOrder(browserKey, ctx, params, salt, 3);
+  assert.equal(v3.envelope.kv, 3);
+  assert.equal(envelopeKeyVersion(v3.envelope), 3);
+  // kv is a label, not part of the ciphertext: the same key still opens it.
+  assert.deepEqual(await openOrder(pair.privateKey, ctx, v3.commitment, v3.envelope), { params, salt });
+  // Envelopes sealed before key versions have no kv and read as version 1.
+  const { kv: _drop, ...legacy } = v1.envelope;
+  assert.equal(envelopeKeyVersion(legacy), 1);
+  for (const bad of [0, -1, 1.5, 65]) {
+    assert.throws(() => envelopeKeyVersion({ kv: bad }), /bad order key version/);
+    await assert.rejects(sealOrder(browserKey, ctx, params, salt, bad), /bad order key version/);
+  }
 });

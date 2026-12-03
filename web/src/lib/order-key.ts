@@ -15,3 +15,14 @@ export function checkedOrderKey(live: string | null, pinned: string | undefined)
   if (typeof live !== "string" || live.toLowerCase() !== pinned.toLowerCase()) throw new Error(ORDER_KEY_MISMATCH);
   return pinned;
 }
+
+/**
+ * The order key version to seal to (audit F-08). The live version must equal the version pinned at
+ * sync time: after a rotation the site seals to nothing until it is synced and deployed again with
+ * the new key, so a browser never seals to a key the pin does not cover.
+ */
+export function checkedOrderKeyVersion(live: unknown, pinned: number | undefined): number {
+  if (typeof live !== "number" || !Number.isInteger(live) || live < 1) throw new Error(ORDER_KEY_MISMATCH);
+  if (pinned !== undefined && live !== pinned) throw new Error(ORDER_KEY_MISMATCH);
+  return live;
+}

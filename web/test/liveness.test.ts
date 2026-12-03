@@ -1,7 +1,7 @@
 // F-05 regression (was audits/poc/f05-agent-online-is-not-liveness.test.ts, which passed on the weak
-// rule `valid_until_ms > now`). The app now also needs validity "Valid". The browser still cannot read
-// the agent's /status (no CORS on the agent), so a dead CVM with a Valid entry is caught by the VPS
-// watch (ops/test/agent-watch.test.ts), not here.
+// rule `valid_until_ms > now`). The app now also needs validity "Valid". A dead CVM with a Valid entry
+// is caught through the agent's own last tick, read by the /api/agent-status relay
+// (test/agent-status.test.ts), and by the VPS watch (ops/test/agent-watch.test.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 

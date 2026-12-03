@@ -15,6 +15,9 @@
       "@noble/curves": "1.9.7"
     }
   },
+  "scripts": {
+    "test:db": "node supabase/tests/run.mjs"
+  },
   "devDependencies": {
     "supabase": "^2.122.1"
   }

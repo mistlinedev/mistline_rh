@@ -1,24 +1,30 @@
 // Pushes a price to one market's testnet feed and moves its testnet pool to the same price, the way
-// the real feed and pool move together on mainnet. The market defaults to TSLA.
-//   npm run price -- mainnet                   mirror the live mainnet Chainlink answer
-//   npm run price -- 372.5                     set a price in USD
-//   npm run price -- 372.5 --no-pool           move only the feed
-//   npm run price -- 255 --market AMZN         another market
+// the real feed and pool move together on mainnet. `--market` is required once the deployment has
+// more than one market. A price more than 5 percent from the feed's current answer needs `--force`,
+// since one wrong high print stays a peak for every open trailing stop on that market.
+//   npm run price -- mainnet --market TSLA         mirror the live mainnet Chainlink answer
+//   npm run price -- 372.5 --market TSLA           set a price in USD
+//   npm run price -- 372.5 --market TSLA --no-pool move only the feed
+//   npm run price -- 300 --market AMZN --force     a move above 5 percent
 import { erc20Abi, formatUnits, parseUnits, type Abi, type Address } from "viem";
 import { mainnetAddresses, veilstopEscrowAbi } from "@veilstop/shared";
 
 import { artifact } from "../src/artifacts.ts";
 import { deployerWallet, loadDeployment, mainnetClient, publicClient } from "../src/env.ts";
-import { marketArg, pickMarket } from "../src/market-arg.ts";
+import { jumpBps, marketArg, pickMarket, resolveSymbol } from "../src/market-arg.ts";
 import { deviationBps, poolPrice, sqrtPriceX96 } from "../src/pool-math.ts";
 
-const { symbol, args } = marketArg(process.argv.slice(2));
-const [arg, flag] = args;
+const MAX_JUMP_BPS = 500n;
+const parsed = marketArg(process.argv.slice(2));
+const [arg, ...rest] = parsed.args;
+const flags = new Set(rest);
+const flag = flags.has("--no-pool") ? "--no-pool" : undefined;
 if (!arg) {
-  console.error("usage: npm run price -- <mainnet|usd> [--no-pool] [--market <symbol>]");
+  console.error("usage: npm run price -- <mainnet|usd> --market <symbol> [--no-pool] [--force]");
   process.exit(1);
 }
 const d = await loadDeployment();
+const symbol = resolveSymbol(d.markets, parsed.symbol);
 const m = pickMarket(d.markets, symbol);
 const mainnetFeed = m.mainnetFeed ?? (symbol === "TSLA" ? mainnetAddresses.markets.TSLA.feed : undefined);
 const wallet = deployerWallet();
@@ -43,6 +49,13 @@ async function send(address: Address, abi: Abi, functionName: string, args: unkn
   console.log(`  ${functionName}: ${hash}`);
 }
 
+const [, currentAnswer] = (await publicClient.readContract({ address: m.feed, abi: feedAbi, functionName: "latestRoundData" })) as readonly bigint[];
+const jump = jumpBps(currentAnswer, price);
+console.log(`${symbol}: feed now ${formatUnits(currentAnswer, 8)} USD, new ${formatUnits(price, 8)} USD (${Number(jump) / 100}% move)`);
+if (jump > MAX_JUMP_BPS && !flags.has("--force")) {
+  console.error(`Refused: a ${Number(jump) / 100}% move is above ${Number(MAX_JUMP_BPS) / 100}%. Check the symbol and the price, then add --force.`);
+  process.exit(1);
+}
 await send(m.feed, feedAbi, "setAnswer", [price]);
 console.log(`${symbol} feed set to ${formatUnits(price, 8)} USD`);
 

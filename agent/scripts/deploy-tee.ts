@@ -7,8 +7,16 @@
 //   (cd ops && npm run set-agent -- <evm address>)   point the escrow at the new agent address
 //   npm run tee -- image      build and push the image, write docker-compose.tee.yaml
 //   npm run tee -- phala      deploy the CVM to Phala Cloud
-//   npm run tee -- approve    read the CVM's TCB info, check it, approve its measurements
-//   npm run tee -- delete     delete the CVM (it bills per hour)
+//   npm run tee -- approve [--allow-unreproduced]   read the CVM's TCB info, check it against
+//                             the dstack-mr reproduction (npm run measurements -- --record
+//                             --no-chain), approve its measurements
+//   npm run tee -- delete     shut the CVM down gracefully (the agent sweeps its NEAR back to the
+//                             sponsor), delete it (it bills per hour), prune or remove its agents
+//   npm run tee -- prune [--send]   prune_agent every agent the contract marks invalid
+//   npm run tee -- upgrade [wasm] [--send]   upgrade the agent contract code through update_contract
+//                             and migrate, owner signed. Without --send it only prints the checks.
+//   npm run tee -- rotate [--send] [--wait]   start the next order key version (owner signed), with
+//                             --wait poll until an agent publishes it and pin it for npm run sync
 //
 // shade-agent-cli 2.4.0 only ships RTMRs for dstack 0.5.7 and 0.5.8, Phala's KMS no longer allows
 // 0.5.8, and Phala now fills app-compose defaults the CLI does not hash. So the CVM is deployed
@@ -16,14 +24,16 @@
 // the OS image and the app compose, which must carry the local compose file byte for byte. The
 // agent keeps retrying registration until they are approved. Phala's API is not trusted for this:
 // the contract still checks Intel's signed quote against them, so wrong values only block
-// registration. Reproducing the RTMRs with dstack-mr is still open.
+// registration. npm run measurements recomputes the RTMRs with dstack-mr from the public OS image,
+// and the approve step refuses RTMRs that differ from that record, or no record at all unless
+// --allow-unreproduced is passed.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
-import { Account, JsonRpcProvider, KeyPair, type KeyPairString } from "near-api-js";
+import { Account, actions, JsonRpcProvider, KeyPair, type KeyPairString } from "near-api-js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import bs58 from "bs58";
 import { bytesToHex } from "@noble/hashes/utils.js";
@@ -33,12 +43,21 @@ import { getPpids } from "@neardefi/shade-agent-cli/dist/src/utils/ppids.js";
 
 import { config, ROBINHOOD_SIGNING_PATH } from "../src/config.ts";
 import { evm } from "../src/evm.ts";
+import { stopThenDelete } from "../src/sweep.ts";
+import { CKD_DOMAIN_ID } from "../src/ckd.ts";
+import { KNOWN_MPC_CKD_KEYS } from "../src/mpc-key.ts";
+import { agreedMpcCkdKey, teeComposeFile } from "./tee-compose.ts";
+import { checkAgainstReproduced } from "./measurements-recipe.ts";
+import { removeListedAgents } from "./tee-agents.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const DEPLOYMENT = join(ROOT, "deployments", "robinhood-testnet.json");
 const COMPOSE = fileURLToPath(new URL("../docker-compose.tee.yaml", import.meta.url));
 // The app compose Phala built and the CVM measured, kept for audit next to the compose file.
 const APP_COMPOSE = fileURLToPath(new URL("../app-compose.tee.json", import.meta.url));
+// The same app compose byte for byte as Phala served it. Its sha256 is the approved compose hash, so
+// npm run measurements hashes this file instead of a re-serialised copy.
+const APP_COMPOSE_RAW = fileURLToPath(new URL("../app-compose.tee.raw.json", import.meta.url));
 const WASM = join(ROOT, "near-agent-contract", "build", "veilstop_agent_contract.wasm");
 const CREDS = join(homedir(), ".near-credentials", "testnet");
 const HELPER = "https://helper.testnet.near.org/account";
@@ -148,17 +167,39 @@ async function stepContract() {
   console.log(`Next: cd ops && npm run set-agent -- ${address}`);
 }
 
+/**
+ * The MPC CKD domain key to pin in the compose (MAINNET.md M2): read from every NEAR RPC the TEE
+ * uses, each must answer the key recorded in KNOWN_MPC_CKD_KEYS.
+ */
+async function liveMpcCkdKey(): Promise<string> {
+  const answers: Array<{ url: string; key: unknown }> = [];
+  for (const url of NEAR_RPC.split(",")) {
+    const key = await new JsonRpcProvider({ url })
+      .callFunction({ contractId: config.mpcContractId, method: "public_key", args: { domain_id: CKD_DOMAIN_ID } })
+      .catch((error: unknown) => {
+        console.log(`MPC CKD key read on ${url} failed: ${error instanceof Error ? error.message : error}`);
+        return undefined;
+      });
+    if (key !== undefined) answers.push({ url, key });
+  }
+  const key = agreedMpcCkdKey(KNOWN_MPC_CKD_KEYS[config.mpcContractId], answers, config.mpcContractId);
+  console.log(`MPC CKD key ${key} (${answers.length} RPCs agree), pinned in the compose`);
+  return key;
+}
+
 function docker(args: string[]): string {
   return execFileSync("docker", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
 }
 
-function stepImage() {
+async function stepImage() {
   const d = readDeployment();
   const t = d.agentTee;
   if (!t?.contractId || !t.evmAddress) throw new Error("run the contract step first");
   if (String(d.agent).toLowerCase() !== String(t.evmAddress).toLowerCase()) {
     throw new Error(`the escrow agent in the deployment file is ${d.agent}, run ops set-agent for ${t.evmAddress} first`);
   }
+  // Read before the build, so a key that does not check out stops the step before a push.
+  const mpcCkdPublicKey = await liveMpcCkdKey();
   const tag = `${IMAGE}:${new Date().toISOString().slice(0, 10)}-${randomBytes(2).toString("hex")}`;
   docker(["build", "--platform", "linux/amd64", "-f", "agent/Dockerfile", "-t", tag, "."]);
   docker(["push", tag]);
@@ -166,35 +207,18 @@ function stepImage() {
   const image = `docker.io/${digest.replace(/^docker\.io\//, "")}`;
   writeFileSync(
     COMPOSE,
-    [
-      "# Generated by agent/scripts/deploy-tee.ts. Its hash is approved on the agent contract, so any",
-      "# change here needs a new approve step. Secrets come in as encrypted Phala env vars.",
-      "services:",
-      "  veilstop-agent:",
-      `    image: ${image}`,
-      "    platform: linux/amd64",
-      "    container_name: veilstop-agent",
-      "    restart: unless-stopped",
-      "    ports:",
-      '      - "3140:3140"',
-      "    volumes:",
-      "      - /var/run/dstack.sock:/var/run/dstack.sock",
-      "    environment:",
-      `      AGENT_CONTRACT_ID: ${t.contractId}`,
-      `      MPC_CONTRACT_ID: ${config.mpcContractId}`,
-      `      NEAR_RPC_URL: ${NEAR_RPC}`,
-      `      ROBINHOOD_RPC_URL: ${ROBINHOOD_RPC}`,
-      `      SUPABASE_URL: ${config.supabaseUrl}`,
-      "      SESSION_POLICY: always",
-      '      MIN_NOTIONAL_USD: "1"',
-      '      PORT: "3140"',
-      "      SPONSOR_ACCOUNT_ID: ${SPONSOR_ACCOUNT_ID}",
-      "      SPONSOR_PRIVATE_KEY: ${SPONSOR_PRIVATE_KEY}",
-      "      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}",
-      "",
-    ].join("\n"),
+    teeComposeFile({
+      image,
+      agentContractId: t.contractId,
+      mpcContractId: config.mpcContractId,
+      mpcCkdPublicKey,
+      nearRpc: NEAR_RPC,
+      robinhoodRpc: ROBINHOOD_RPC,
+      supabaseUrl: config.supabaseUrl,
+    }),
     "utf8",
   );
+  t.mpcCkdPublicKey = mpcCkdPublicKey;
   t.image = image;
   saveDeployment(d);
   console.log(`pushed ${image}, wrote agent/docker-compose.tee.yaml`);
@@ -251,6 +275,7 @@ async function stepApprove() {
   );
   for (const key of other) console.log(`app compose ${key}: Phala ${JSON.stringify(appCompose[key])}, CLI ${JSON.stringify(expected[key])}`);
   writeFileSync(APP_COMPOSE, `${JSON.stringify(appCompose, null, 2)}\n`, "utf8");
+  writeFileSync(APP_COMPOSE_RAW, tcb.app_compose, "utf8");
   const keyProvider = hex(single("key-provider").digest, 96, "key-provider digest");
   if (!KNOWN_KEY_PROVIDER_DIGESTS[keyProvider]) {
     const payload = Buffer.from(single("key-provider").event_payload, "hex").toString("utf8");
@@ -268,6 +293,18 @@ async function stepApprove() {
     key_provider_event_digest: keyProvider,
     app_compose_hash_payload: composeHash,
   };
+  // The OS registers must be what dstack-mr computes from the public OS image (npm run measurements).
+  // Without a record the step fails closed: run npm run measurements -- --record --no-chain first,
+  // which needs no approved set on chain.
+  if (checkAgainstReproduced(measurements.rtmrs, t.reproduced, DSTACK_VERSION, INSTANCE_TYPE)) {
+    console.log(`RTMRs equal the dstack-mr reproduction of ${t.reproduced.at}`);
+  } else if (process.argv.slice(3).includes("--allow-unreproduced")) {
+    console.log(`no dstack-mr reproduction recorded for dstack ${DSTACK_VERSION} ${INSTANCE_TYPE}, approving anyway (--allow-unreproduced)`);
+  } else {
+    throw new Error(
+      `no dstack-mr reproduction recorded for dstack ${DSTACK_VERSION} ${INSTANCE_TYPE}. Run npm run measurements -- --record --no-chain first, or pass --allow-unreproduced`,
+    );
+  }
   const owner = new Account(t.ownerId, provider, credential(t.ownerId));
   await owner.callFunction({ contractId: t.contractId, methodName: "approve_measurements", args: { measurements }, gas: TGAS_100 });
   // Keep exactly one approved set, so a stale image or OS version cannot register later.
@@ -281,28 +318,112 @@ async function stepApprove() {
   t.composeHash = composeHash;
   t.dstackVersion = DSTACK_VERSION;
   t.instanceType = INSTANCE_TYPE;
+  // The public /status URL of this CVM, which npm run sync pins for the site's liveness relay and the
+  // VPS watch reads as STATUS_URL.
+  const statusUrl = await cvmStatusUrl(client, t.phala.vmUuid, t.phala.appId).catch((error: unknown) => {
+    console.log(`could not read the CVM's gateway domain (${error instanceof Error ? error.message : error}), set agentTee.phala.statusUrl by hand`);
+    return undefined;
+  });
+  if (statusUrl) {
+    t.phala.statusUrl = statusUrl;
+    console.log(`agent status page ${statusUrl}, also the STATUS_URL for the VPS watch`);
+  }
   saveDeployment(d);
   console.log(`approved dstack ${DSTACK_VERSION} ${INSTANCE_TYPE} measurements, app compose hash ${composeHash}`);
   console.log(JSON.stringify(measurements.rtmrs, null, 2));
 }
 
+/** https://<app id>-3140.<gateway base domain>/status for a CVM, from Phala's CVM info. */
+async function cvmStatusUrl(client: ReturnType<typeof createClient>, vmUuid: string, appId: string): Promise<string> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const info = (await client.getCvmInfo({ uuid: vmUuid })) as any;
+  const base: unknown = info?.gateway?.base_domain ?? info?.gateway_domain;
+  if (typeof base !== "string" || !/^dstack-[a-z0-9-]+\.phala\.network$/.test(base)) throw new Error(`unexpected gateway domain ${JSON.stringify(base)}`);
+  if (!/^[0-9a-f]{40}$/.test(appId)) throw new Error(`unexpected app id ${appId}`);
+  return `https://${appId}-3140.${base}/status`;
+}
+
+/** The sponsor's balance in yoctoNEAR, undefined when the read fails. */
+async function sponsorBalance(): Promise<bigint | undefined> {
+  try {
+    return BigInt(((await provider.viewAccount({ accountId: config.sponsorAccountId })) as unknown as { amount: string }).amount);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Deletes the CVM. It is shut down gracefully first, so the agent's SIGTERM handler removes it from
+ * the agent contract and deletes its NEAR account in favour of the sponsor (agent/src/sweep.ts), and
+ * only then deleted. Agents still listed afterwards (a crash, an older image) are pruned when the
+ * contract already marks them invalid, else removed by the owner, because a listed entry reads as
+ * registered in the app and the watch. Prints the sponsor's balance before and after.
+ */
 async function stepDelete() {
   const d = readDeployment();
   const t = d.agentTee;
-  if (!t?.phala?.vmUuid) throw new Error("no CVM recorded in the deployment file");
+  // --previous deletes the CVM moved to agentTee.previousPhala during an image swap.
+  // It leaves the new CVM and every valid agent alone, and prunes only invalid ones.
+  if (!t) throw new Error("no agentTee in the deployment file");
+  const previous = process.argv.slice(3).includes("--previous");
+  const entry = previous ? t.previousPhala : t.phala;
+  if (!entry?.vmUuid) throw new Error(previous ? "no agentTee.previousPhala in the deployment file" : "no CVM recorded in the deployment file");
+  if (previous && entry.vmUuid === t.phala?.vmUuid) throw new Error("previousPhala names the current CVM");
   const client = createClient({ apiKey: phalaApiKey() });
-  await client.deleteCvm({ uuid: t.phala.vmUuid });
-  console.log(`deleted CVM ${t.phala.vmUuid}`);
-  t.deletedCvms = [...(t.deletedCvms ?? []), t.phala.vmUuid];
-  delete t.phala;
+  const sponsorBefore = await sponsorBalance();
+  const uuid: string = entry.vmUuid;
+  const graceful = await stopThenDelete({
+    shutdown: async () => {
+      await client.shutdownCvm({ uuid });
+    },
+    state: async () => (await client.getCvmState({ uuid })).status,
+    remove: async () => {
+      await client.deleteCvm({ uuid });
+    },
+  });
+  console.log(`deleted CVM ${uuid}${graceful ? " after a graceful shutdown" : ""}`);
+  t.deletedCvms = [...(t.deletedCvms ?? []), uuid];
+  if (previous) delete t.previousPhala;
+  else delete t.phala;
   saveDeployment(d);
-  // The agent of a deleted CVM stays in get_agents until the owner removes it, and an entry there
-  // reads as online in the app and the watch, so every registered agent is removed with its CVM.
-  const owner = new Account(t.ownerId, provider, credential(t.ownerId));
-  const agents = await provider.callFunction<{ account_id: string }[]>({ contractId: t.contractId, method: "get_agents", args: {} });
-  for (const agent of agents ?? []) {
-    await owner.callFunction({ contractId: t.contractId, methodName: "remove_agent", args: { account_id: agent.account_id }, gas: TGAS_100 });
-    console.log(`removed agent ${agent.account_id}`);
+  const agents = await provider.callFunction<{ account_id: string; validity: unknown }[]>({ contractId: t.contractId, method: "get_agents", args: {} });
+  if (previous) {
+    // The new CVM's agent stays registered. An old agent that did not unregister on shutdown is
+    // invalid once approve removed its measurements, so the public prune clears it.
+    const invalid = (agents ?? []).filter((a) => a.validity !== "Valid");
+    console.log(`${agents?.length ?? 0} agent(s) listed, ${invalid.length} invalid${invalid.length ? ", run npm run tee -- prune --send" : ""}`);
+  } else {
+    const owner = new Account(t.ownerId, provider, credential(t.ownerId));
+    // A contract without prune_agent falls back to the owner's remove_agent (tee-agents.ts).
+    const left = await removeListedAgents(agents ?? [], async (methodName, accountId) => {
+      await owner.callFunction({ contractId: t.contractId, methodName, args: { account_id: accountId }, gas: TGAS_100 });
+    });
+    if (left.length > 0) console.log(`${left.length} agent(s) still listed, rerun npm run tee -- prune --send or remove them by hand`);
+  }
+  const sponsorAfter = await sponsorBalance();
+  if (sponsorBefore !== undefined && sponsorAfter !== undefined) {
+    console.log(`sponsor ${config.sponsorAccountId}: ${Number(sponsorBefore / 10n ** 21n) / 1000} NEAR before, ${Number(sponsorAfter / 10n ** 21n) / 1000} after`);
+  }
+}
+
+/**
+ * Removes every agent the contract marks invalid (expired attestation, removed measurements or PPID)
+ * with the public prune_agent. Dry run by default, --send signs with the sponsor (anyone may prune).
+ */
+async function stepPrune() {
+  const send = process.argv.slice(3).includes("--send");
+  const t = readDeployment().agentTee;
+  if (!t?.contractId) throw new Error("no agentTee contract in the deployment file");
+  const agents = await provider.callFunction<{ account_id: string; validity: unknown }[]>({ contractId: t.contractId, method: "get_agents", args: {} });
+  const invalid = (agents ?? []).filter((a) => a.validity !== "Valid");
+  console.log(`${agents?.length ?? 0} registered, ${invalid.length} invalid`);
+  for (const a of invalid) console.log(`  ${a.account_id} ${JSON.stringify(a.validity)}`);
+  if (invalid.length === 0) return;
+  if (!send) return console.log("dry run: rerun with --send to call prune_agent for each");
+  const sponsor = new Account(config.sponsorAccountId, provider, config.sponsorPrivateKey as KeyPairString);
+  for (const a of invalid) {
+    await sponsor.callFunction({ contractId: t.contractId, methodName: "prune_agent", args: { account_id: a.account_id }, gas: TGAS_100 });
+    console.log(`pruned ${a.account_id}`);
   }
 }
 
@@ -356,7 +477,8 @@ async function stepPhala() {
   // measures, so it is recorded here and the approve step checks the composed file itself.
   const allowedEnvs = extractAllowedEnvs(COMPOSE);
   const provision = await client.provisionCvm({
-    name: "veilstop-agent-testnet",
+    // Unique per image, so a new CVM can boot next to the old one during a swap.
+    name: `veilstop-agent-testnet-${t.image.split("sha256:")[1]?.slice(0, 8) ?? Date.now().toString(36)}`,
     instance_type: INSTANCE_TYPE,
     image: `dstack-${DSTACK_VERSION}`,
     kms: "PHALA",
@@ -392,8 +514,160 @@ async function stepPhala() {
   console.log(t.phala.dashboard);
 }
 
+// Gas for `migrate`, passed to update_contract in the first 8 bytes. 20 TGas covers the V1 migrate
+// (test_update_contract_from_v1); asking for more than the transaction carries fails the upgrade.
+const MIGRATE_TGAS = 20n;
+const TGAS_300 = 300_000_000_000_000n;
+
+function bs58Sha256(bytes: Uint8Array): string {
+  return bs58.encode(sha256(bytes));
+}
+
+async function view<T>(contractId: string, method: string): Promise<T> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (await provider.callFunction<any>({ contractId, method, args: {} })) as T;
+}
+
+/**
+ * Upgrades the agent contract's code with `update_contract` (owner only), which deploys the wasm and
+ * calls `migrate` in the same receipt chain. Dry run by default. After --send it checks that the
+ * account holds the new code hash, that the current order key version and key survived (a V1
+ * contract's key becomes version 1) and that the agents are still registered.
+ */
+async function stepUpgrade() {
+  const args = process.argv.slice(3);
+  const send = args.includes("--send");
+  const wasmPath = args.find((a) => !a.startsWith("--")) ?? WASM;
+  const d = readDeployment();
+  const t = d.agentTee;
+  if (!t?.contractId || !t.ownerId) throw new Error("no agentTee contract and owner in the deployment file");
+  const wasm = new Uint8Array(readFileSync(wasmPath));
+  const newHash = bs58Sha256(wasm);
+  const account = (await provider.viewAccount({ accountId: t.contractId })) as unknown as { code_hash: string; amount: string; storage_usage: number };
+  const info = await view<{ owner_id: string; requires_tee: boolean }>(t.contractId, "get_contract_info");
+  const keyBefore = await view<string | null>(t.contractId, "get_order_public_key");
+  // A V1 contract has no get_order_key_version, and migrate makes its key version 1.
+  const versionBefore = await view<number>(t.contractId, "get_order_key_version").catch(() => 1);
+  const agentsBefore = await view<unknown[]>(t.contractId, "get_agents");
+  const yoctoPerByte = 10n ** 19n;
+  // The old code's bytes are freed when the new code lands, so storage grows by the size difference.
+  const oldCode = await fetch(config.nearRpcUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_code", finality: "final", account_id: t.contractId } }),
+  }).then(async (r) => ((await r.json()) as { result?: { code_base64: string } }).result?.code_base64);
+  if (!oldCode) throw new Error("could not read the current contract code");
+  const oldSize = Buffer.from(oldCode, "base64").length;
+  const storageAfter = BigInt(account.storage_usage) - BigInt(oldSize) + BigInt(wasm.length);
+  console.log(`contract ${t.contractId}, requires_tee ${info.requires_tee}, owner ${info.owner_id}`);
+  console.log(`code now ${account.code_hash}, new ${newHash} (${wasm.length} bytes from ${wasmPath})`);
+  console.log(`balance ${Number(BigInt(account.amount) / 10n ** 21n) / 1000} NEAR, storage ${account.storage_usage} bytes, after the upgrade ${storageAfter} bytes, about ${Number((storageAfter * yoctoPerByte) / 10n ** 21n) / 1000} NEAR locked for storage`);
+  if (storageAfter * yoctoPerByte > BigInt(account.amount)) throw new Error("the contract account cannot pay storage for the new code, top it up first");
+  console.log(`order key before v${versionBefore} ${keyBefore}, agents before ${agentsBefore.length}`);
+  if (info.owner_id !== t.ownerId) throw new Error(`the contract owner is ${info.owner_id}, the deployment file says ${t.ownerId}`);
+  if (!existsSync(join(CREDS, `${t.ownerId}.json`))) throw new Error(`no key for ${t.ownerId} in ${CREDS}`);
+  if (account.code_hash === newHash) {
+    console.log("the contract already runs this code, nothing to do");
+    return;
+  }
+  if (!send) {
+    console.log("dry run: rerun with --send to call update_contract");
+    return;
+  }
+
+  const input = new Uint8Array(8 + wasm.length);
+  new DataView(input.buffer).setBigUint64(0, MIGRATE_TGAS, true);
+  input.set(wasm, 8);
+  const owner = new Account(t.ownerId, provider, credential(t.ownerId));
+  const result = await owner.signAndSendTransaction({
+    receiverId: t.contractId,
+    actions: [actions.functionCall("update_contract", input, TGAS_300, 0n)],
+  });
+  console.log(`update_contract ${result.transaction.hash}`);
+
+  const after = (await provider.viewAccount({ accountId: t.contractId })) as unknown as { code_hash: string };
+  const version = await view<number>(t.contractId, "get_order_key_version");
+  const keyAfter = await view<string | null>(t.contractId, "get_order_public_key");
+  const agentsAfter = await view<unknown[]>(t.contractId, "get_agents");
+  console.log(`code ${after.code_hash}, order key v${version} ${keyAfter}, agents ${agentsAfter.length}`);
+  if (after.code_hash !== newHash) throw new Error("the account does not hold the new code");
+  if (version !== versionBefore || keyAfter !== keyBefore) throw new Error(`the order key did not survive: v${versionBefore} ${keyBefore} before, v${version} ${keyAfter} after`);
+  if (agentsAfter.length !== agentsBefore.length) throw new Error("the agent list changed");
+  t.contractCodeHash = newHash;
+  t.orderKeyVersion = version;
+  saveDeployment(d);
+  console.log(`upgrade checked: same order key as version ${version}, same agents`);
+}
+
+type OrderKeyView = { version: number; public_key: string | null };
+
+/**
+ * Starts a new order key version with `rotate_order_key` (owner only, audit F-08). Dry run by
+ * default. A registered agent derives the new key on its next key ring refresh (every 10 minutes)
+ * and publishes it with set_order_public_key. With --wait the step polls until that happens (up to
+ * 20 minutes) and pins the new version and key in the deployment file, so `npm run sync` passes.
+ * Without --wait, rerun the step later: it pins a published key that is not pinned yet.
+ */
+async function stepRotate() {
+  const args = process.argv.slice(3);
+  const send = args.includes("--send");
+  const wait = args.includes("--wait");
+  const d = readDeployment();
+  const t = d.agentTee;
+  if (!t?.contractId || !t.ownerId) throw new Error("no agentTee contract and owner in the deployment file");
+  const info = await view<{ owner_id: string }>(t.contractId, "get_contract_info");
+  if (info.owner_id !== t.ownerId) throw new Error(`the contract owner is ${info.owner_id}, the deployment file says ${t.ownerId}`);
+  const version = await view<number>(t.contractId, "get_order_key_version");
+  const keys = await view<OrderKeyView[]>(t.contractId, "get_order_public_keys");
+  const agents = await view<unknown[]>(t.contractId, "get_agents");
+  const pinned = t.orderKeyVersion ?? 1;
+  console.log(`contract ${t.contractId}, order key v${version}, pinned v${pinned}, agents ${agents.length}`);
+  for (const k of keys) console.log(`  v${k.version} ${k.public_key ?? "not published"}`);
+
+  const pin = (k: OrderKeyView) => {
+    t.orderKeyVersion = k.version;
+    t.orderPublicKey = k.public_key;
+    saveDeployment(d);
+    console.log(`pinned order key v${k.version} ${k.public_key} in the deployment file, run npm run sync in web/`);
+  };
+  const current = keys.find((k) => k.version === version);
+  if (version > pinned) {
+    // A rotation already happened: pin it once published, never rotate twice in one run.
+    if (current?.public_key) return pin(current);
+    if (!wait) return console.log(`v${version} is not published yet, rerun with --wait or later`);
+  } else {
+    if (version !== pinned) throw new Error(`the contract is at v${version}, below the pinned v${pinned}`);
+    if (agents.length === 0) throw new Error("no registered agent would publish the new key, start the CVM first");
+    if (!send) return console.log(`dry run: rerun with --send to call rotate_order_key (v${version} to v${version + 1})`);
+    const owner = new Account(t.ownerId, provider, credential(t.ownerId));
+    const result = await owner.signAndSendTransaction({
+      receiverId: t.contractId,
+      actions: [actions.functionCall("rotate_order_key", new TextEncoder().encode("{}"), TGAS_100, 0n)],
+    });
+    console.log(`rotate_order_key ${result.transaction.hash}`);
+    const after = await view<number>(t.contractId, "get_order_key_version");
+    if (after !== version + 1) throw new Error(`order key version is ${after} after the rotation, expected ${version + 1}`);
+    console.log(`order key v${after} started, v${pinned} stays readable for orders sealed before`);
+    if (!wait) return console.log("rerun with --wait to pin the new key once an agent publishes it");
+  }
+
+  const target = await view<number>(t.contractId, "get_order_key_version");
+  const deadline = Date.now() + 20 * 60_000;
+  while (Date.now() < deadline) {
+    const latest = (await view<OrderKeyView[]>(t.contractId, "get_order_public_keys")).find((k) => k.version === target);
+    if (latest?.public_key) {
+      const older = keys.filter((k) => k.version < target);
+      if (older.some((k) => k.public_key === latest.public_key)) throw new Error(`v${target} published a key equal to an older version`);
+      return pin(latest);
+    }
+    console.log(`waiting for an agent to publish v${target}...`);
+    await sleep(30_000);
+  }
+  throw new Error(`no agent published v${target} within 20 minutes, check the CVM logs and rerun`);
+}
+
 const step = process.argv[2];
-const steps: Record<string, () => unknown> = { contract: stepContract, image: stepImage, phala: stepPhala, approve: stepApprove, delete: stepDelete, owner: stepOwner };
+const steps: Record<string, () => unknown> = { contract: stepContract, image: stepImage, phala: stepPhala, approve: stepApprove, delete: stepDelete, owner: stepOwner, upgrade: stepUpgrade, rotate: stepRotate, prune: stepPrune };
 if (!step || !steps[step]) {
   console.error(`usage: npm run tee -- ${Object.keys(steps).join("|")}`);
   process.exit(1);

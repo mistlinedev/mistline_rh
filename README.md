@@ -2,6 +2,8 @@
 
 # Mistline
 
+[![Mistline Rh on HEY Research Lab](https://heyresearch.xyz/api/badge/mistlinedev-mistline-rh)](https://heyresearch.xyz/project/mistlinedev-mistline-rh?utm_source=badge&utm_medium=readme)
+
 Private exit orders for Stock Tokens on Robinhood Chain. Your stop-loss, take-profit or trailing stop is sealed in your browser, opened only inside an attested NEAR TEE agent, and re-checked onchain when it fills. Nobody can hunt a level they cannot see.
 
 - App: https://mistline.tech (Robinhood Chain mainnet), testnet at https://testnet.mistline.tech

@@ -266,7 +266,7 @@ test("TriggerLoop.stop waits for the tick in flight and schedules no new one", a
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   const loop = new TriggerLoop({
-    book: { refresh: async () => {}, open: () => [], loadLegs: async () => [] } as never,
+    book: { refresh: async () => {}, open: () => [], loadLegs: async () => [], scan: () => null } as never,
     reader: {} as never,
     executor: { pausedUntil: undefined, stats: { executed: 0, failed: 0 } } as never,
     tokens: [],

@@ -6,3 +6,5 @@ pub mod helpers;
 mod unit_tests;
 #[cfg(test)]
 mod veilstop_tests;
+#[cfg(test)]
+mod withdraw_tests;

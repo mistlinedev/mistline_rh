@@ -65,6 +65,9 @@ export function pickHealth(body) {
     if (lastTickAt) out.lastTickAt = lastTickAt;
     if (Number.isSafeInteger(loop.ticks) && loop.ticks >= 0) out.ticks = loop.ticks;
     out.loopError = typeof loop.lastError === "string" && loop.lastError.trim() !== "";
+    // Audit F9-01: false while a fresh agent still backfills older order ids. Only the flag passes.
+    const scan = record(loop.scan);
+    if (scan && typeof scan.caughtUp === "boolean") out.caughtUp = scan.caughtUp;
   }
   const validUntil = isoTime(registration?.validUntil);
   if (validUntil) out.validUntil = validUntil;

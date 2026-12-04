@@ -26,6 +26,7 @@ mod migrate;
 mod owner;
 mod veilstop;
 pub mod views;
+pub mod withdraw;
 
 pub type Ppid = HexBytes<16>;
 

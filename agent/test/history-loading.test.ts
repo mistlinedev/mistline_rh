@@ -39,7 +39,11 @@ test("V6-02 status: the count is up while a long history loads, then back to zer
   }
   assert.ok(ticks >= 3, `6,000 rounds at 2,000 a tick take several ticks, took ${ticks}`);
   // The status holds plain numbers and times, nothing about a single order.
-  for (const [key, value] of Object.entries(loop.status)) assert.ok(value === null || typeof value === "number" || typeof value === "string", key);
+  for (const [key, value] of Object.entries(loop.status)) {
+    // The scan progress (audit F9-01) is the one nested record, and holds only ids, counts and a flag.
+    const values = key === "scan" && value !== null ? Object.values(value) : [value];
+    for (const v of values) assert.ok(v === null || typeof v === "number" || typeof v === "string" || (key === "scan" && typeof v === "boolean"), key);
+  }
   assert.doesNotMatch(JSON.stringify(loop.status), /30000000000|300\.00|trail|kind/i);
 });
 

@@ -119,6 +119,16 @@ test("relay: free text from the agent never passes, fields are rebuilt", () => {
   assert.deepEqual(pickHealth({ agentAccountId: "mistline-agent.testnet" }), { agentAccountId: "mistline-agent.testnet", triggerLoop: false });
 });
 
+test("relay: the scan catch-up flag of audit F9-01 passes as a boolean only, the ids never do", () => {
+  const loop = { ticks: 3, lastTickAt: "2026-12-03T08:00:00.000Z", lastError: null };
+  const behind = pickHealth({ triggerLoop: { ...loop, scan: { nextOrderId: "50002", top: "50002", backfillDownTo: "47502", backfillLeft: "47501", caughtUp: false } } });
+  assert.equal(behind?.caughtUp, false);
+  assert.equal(JSON.stringify(behind).includes("47502"), false);
+  assert.equal(pickHealth({ triggerLoop: { ...loop, scan: { caughtUp: true } } })?.caughtUp, true);
+  assert.equal("caughtUp" in (pickHealth({ triggerLoop: { ...loop, scan: { caughtUp: "yes" } } }) ?? {}), false);
+  assert.equal("caughtUp" in (pickHealth({ triggerLoop: loop }) ?? {}), false, "an older agent without scan");
+});
+
 test("relay: a dead or odd agent is reported unreachable with a short reason, never relayed", async () => {
   const cases: Array<[() => Response | Promise<Response>, string]> = [
     [() => new Response("bad gateway", { status: 502 }), "http 502"],

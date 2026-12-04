@@ -4,7 +4,7 @@ import { KIND_TRAILING_STOP, triggerMet } from "@veilstop/shared";
 import { decide, type LegSecret, type MarketView, type TrackedOrder, type WaitReason } from "./decide.ts";
 import type { Executor } from "./executor.ts";
 import { FeedHistory, type FeedHistoryOptions, type PeakState } from "./feed-history.ts";
-import type { EscrowReader, OrderBook } from "./orderbook.ts";
+import type { EscrowReader, OrderBook, ScanStatus } from "./orderbook.ts";
 
 export interface TriggerLoopOptions {
   book: OrderBook;
@@ -46,6 +46,11 @@ export interface LoopStatus {
    * orders are trailing stops. A count that stays above zero means a trailing leg could be stuck.
    */
   historyLoading: number;
+  /**
+   * Catch-up progress of the order id scan (audit F9-01). Until caughtUp is true some older ids have
+   * not been read yet, so an old open order may still be unwatched.
+   */
+  scan: ScanStatus | null;
 }
 
 /** USDG value of an order at `feedPrice`: the escrowed USDG of a buy, amount times price for a sell. */
@@ -86,7 +91,7 @@ export class TriggerLoop {
   #running = false;
   #stopped = false;
   #inflight: Promise<unknown> | undefined;
-  readonly status: LoopStatus = { ticks: 0, lastTickAt: null, lastError: null, openOrders: 0, ordersWithKeys: 0, executed: 0, failedAttempts: 0, sendsPausedUntil: null, historyLoading: 0 };
+  readonly status: LoopStatus = { ticks: 0, lastTickAt: null, lastError: null, openOrders: 0, ordersWithKeys: 0, executed: 0, failedAttempts: 0, sendsPausedUntil: null, historyLoading: 0, scan: null };
 
   constructor(options: TriggerLoopOptions) {
     this.#o = { intervalMs: 5_000, log: console.log, minNotional: 0n, nowMs: Date.now, marketMaxAgeMs: 1_000, ...options };
@@ -301,6 +306,7 @@ export class TriggerLoop {
       this.status.lastError = short(error, 200);
       this.#o.log(`Tick failed: ${this.status.lastError}`);
     } finally {
+      this.status.scan = this.#o.book.scan();
       this.status.ticks++;
       this.status.lastTickAt = new Date(this.#o.nowMs()).toISOString();
       this.#running = false;

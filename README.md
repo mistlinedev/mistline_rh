@@ -4,9 +4,9 @@
 
 Private exit orders for Stock Tokens on Robinhood Chain. Your stop-loss, take-profit or trailing stop is sealed in your browser, opened only inside an attested NEAR TEE agent, and re-checked onchain when it fills. Nobody can hunt a level they cannot see.
 
-- App: https://mistline.tech (public testnet)
+- App: https://mistline.tech (Robinhood Chain mainnet), testnet at https://testnet.mistline.tech
 - X: [@mistlinefi](https://x.com/mistlinefi)
-- Status: public testnet on Robinhood Chain testnet (chain 46630). Not on mainnet. No professional audit yet.
+- Status: guarded beta on Robinhood Chain mainnet (chain 4663) since 4 December 2026, with per order and open caps on every market. No professional audit yet.
 
 `veilstop` is the codename used in package, crate and contract names.
 
@@ -31,20 +31,28 @@ Order kinds: stop-loss, take-profit, OCO bracket, trailing stop (also with a flo
 | TEE agent image and app compose, attestation and measurement approval | `agent/`, `agent/scripts/deploy-tee.ts` |
 | NEAR AI copilot with E2EE | `web/src/near-ai/`, `web/functions/api/near-ai/` |
 
-## Testnet deployment
+## Mainnet deployment
 
-Robinhood Chain testnet (46630). Agent contract `veilstop-agent-tee-fe2d65.testnet`, MPC contract `v1.signer-prod.testnet`.
+Robinhood Chain mainnet (4663). Agent contract `mistline.near`, MPC contract `v1.signer`.
 
 | Contract | Address |
 | --- | --- |
-| Escrow (v7, owner changes wait a public delay) | `0x6fec7a7e0C5f8d3827fA21Bf556792A7C7e4e2A8` |
-| Agent EVM address (Chain Signatures) | `0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93` |
+| Escrow (owner changes wait a public 48 hour delay) | `0xe955a0997a20475318dF505AE782650a25F1C8BC` |
+| Agent EVM address (Chain Signatures) | `0x3De6DB64D0d142507BFFB0a92c1AB362672b4fbc` |
 
-Markets: TSLA, AMZN, PLTR and AMD, each on a testnet feed that mirrors the mainnet Chainlink feed and a USDG pool. Full addresses in `deployments/robinhood-testnet.json`. The `/verify` page of the app shows the approved code, the registered agents and their liveness, the owner changes and every fill.
+Markets: TSLA, NVDA, AMZN, AMD and PLTR, each on its Chainlink feed and a USDG pool. Launch caps: buy orders up to 1,000 USDG each and 10,000 USDG open per market, sell orders capped per market (TSLA 2 per order, 25 open). Full addresses, caps and the approved TEE measurements are in `deployments/robinhood-mainnet.json`.
+
+`mistline.near` has no access keys, so its code changes only through the contract's owner-gated `update_contract`, and every change shows on chain. Deployed code hash: `ATHLjTCVjvGura1YT1bUMdjyobDyMkXcNHnErNLZHQPF`.
+
+## Testnet deployment
+
+Robinhood Chain testnet (46630), still open at https://testnet.mistline.tech. Agent contract `veilstop-agent-tee-fe2d65.testnet`, MPC contract `v1.signer-prod.testnet`, escrow `0x6fec7a7e0C5f8d3827fA21Bf556792A7C7e4e2A8`. Markets TSLA, AMZN, PLTR and AMD on testnet feeds that mirror the mainnet Chainlink feeds. Addresses in `deployments/robinhood-testnet.json`.
+
+The `/verify` page of each app shows the approved code, the registered agents and their liveness, the owner changes and every fill.
 
 ## Verify it yourself
 
-- **Agent contract code.** `bash near-agent-contract/scripts/build-reproducible.sh <commit>` builds the wasm in a pinned image and prints its NEAR `code_hash`, which must equal the deployed account's code hash.
+- **Agent contract code.** `bash near-agent-contract/scripts/build-reproducible.sh <commit>` builds the wasm in a pinned image and prints its NEAR `code_hash`, which must equal the deployed account's code hash (`ATHLjTCVjvGura1YT1bUMdjyobDyMkXcNHnErNLZHQPF` on `mistline.near`).
 - **TEE measurements.** `cd agent && npm run measurements` downloads the dstack OS image, checks its hashes, builds `dstack-mr` from source and recomputes MRTD and RTMR0 to 2, then compares them with the set the agent contract approved. The app compose whose hash is approved is in `agent/app-compose.tee.raw.json`.
 - **Order key.** The MPC network's CKD public key is pinned in the measured compose, and the agent refuses to boot when the NEAR RPCs disagree with it, so a lying RPC cannot plant an order key.
 - **Uploads.** Sealed triggers go through a Pages Function (`web/functions/api/envelopes.js`) with per network and per owner limits in the database (`supabase/migrations/`). The browser holds no database key.
@@ -59,7 +67,7 @@ Markets: TSLA, AMZN, PLTR and AMD, each on a testnet feed that mirrors the mainn
 | `packages/shared/` | Commitment encoding, HPKE envelopes, ABI, deployment parsing |
 | `web/` | Next.js static app on Cloudflare Pages with Pages Functions |
 | `ops/` | Deploy, price mirror and operator scripts |
-| `deployments/` | Testnet addresses the agent and the app read |
+| `deployments/` | Mainnet and testnet addresses the agent and the app read |
 
 ## Build and test
 
@@ -79,7 +87,7 @@ The fork tests in `contracts/test/fork/` read a Robinhood Chain RPC from `contra
 
 ## Security
 
-Testnet software with no professional audit. The escrow owner can pause, disable a market and set caps at once. Changing a market's feed or pool, or the agent, waits a public delay so users can cancel first. `contracts/README.md` lists every check the escrow makes. Report issues by DM to [@mistlinefi](https://x.com/mistlinefi) and never post a trigger price.
+Guarded mainnet beta with no professional audit, so the caps stay low until one is done. The escrow owner can pause, disable a market and set caps at once. Changing a market's feed or pool, or the agent, waits a public delay so users can cancel first. `contracts/README.md` lists every check the escrow makes. Report issues by DM to [@mistlinefi](https://x.com/mistlinefi) and never post a trigger price.
 
 ## License
 

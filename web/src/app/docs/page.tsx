@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { network } from "@/lib/deployment";
+
 export const metadata: Metadata = { title: "Docs · Mistline" };
 
 const SECTIONS = [
@@ -41,7 +43,7 @@ export default function DocsPage() {
           How Mistline <em>works</em>
         </h1>
         <p>
-          Mistline places stop-loss, take-profit, trailing stop, bracket and buy orders on Robinhood Chain Stock Tokens without publishing the trigger price. This site runs on Robinhood Chain testnet with test tokens.
+          Mistline places stop-loss, take-profit, trailing stop, bracket and buy orders on Robinhood Chain Stock Tokens without publishing the trigger price. This site runs on {network.mainnet ? `${network.chainName}.` : `${network.chainName} with test tokens.`}
         </p>
 
         <H id="how" n={1}>
@@ -113,18 +115,24 @@ export default function DocsPage() {
         </H>
         <ul className="list-disc space-y-2 pl-5">
           <li>
-            <strong>The escrow owner</strong> is a single key, not yet a multisig. Switching the agent address, or giving an existing market a new price feed, pool or check, waits the escrow's change delay after the owner queues it, so you can cancel your orders before it applies. A queued change lapses 7 days after it becomes ready. On testnet the delay is 10 minutes so changes can be rehearsed, and the verification page shows the live value and any queued change. Pausing new orders and fills, disabling a market, turning a disabled market back on with the settings it already had, and setting a market's order limits take effect at once. The owner has no function that moves your tokens, but a feed or pool it swaps in decides the price your open orders fill at. Each order keeps the slippage limit its market had when the order was created, so a later change cannot loosen it or strand the order. Every change emits an event on the escrow (AgentChangeQueued, MarketChangeQueued, AgentUpdated, MarketUpdated, MarketDisabled, MarketEnabled, CapsUpdated), and cancelling works at any time, even while the escrow is paused.
+            <strong>The escrow owner</strong> is a single key, not yet a multisig. Switching the agent address, or giving an existing market a new price feed, pool or check, waits the escrow's change delay after the owner queues it, so you can cancel your orders before it applies. A queued change lapses 7 days after it becomes ready. {network.mainnet ? "" : "On testnet the delay is 10 minutes so changes can be rehearsed. "}The verification page shows the live delay and any queued change. Pausing new orders and fills, disabling a market, turning a disabled market back on with the settings it already had, and setting a market's order limits take effect at once. The owner has no function that moves your tokens, but a feed or pool it swaps in decides the price your open orders fill at. Each order keeps the slippage limit its market had when the order was created, so a later change cannot loosen it or strand the order. Every change emits an event on the escrow (AgentChangeQueued, MarketChangeQueued, AgentUpdated, MarketUpdated, MarketDisabled, MarketEnabled, CapsUpdated), and cancelling works at any time, even while the escrow is paused.
           </li>
           <li>
             <strong>The agent contract owner</strong> approves which TEE code may register. An approved image is the code that can read triggers, so a bad approval could leak them. Every approval is public on the{" "}
             <Link href="/verify/" className="text-ink underline decoration-line-strong underline-offset-4">
               verification page
             </Link>
-            .
+            . The owner can also upgrade the agent contract, and can withdraw the contract's spare NEAR and the agent address's gas ETH. The withdrawals can only send NEAR to the owner or sign a plain ETH transfer with no calldata, so they cannot touch the escrow or your orders. Every one of these calls is a public transaction on NEAR.
           </li>
-          <li>
-            <strong>On testnet only</strong>, the agent contract's NEAR account still holds the full access key created with it, which could request the order key. It is deleted before mainnet.
-          </li>
+          {network.mainnet ? (
+            <li>
+              <strong>The agent contract's own NEAR account</strong> has no full access key, so nobody can sign as the contract or request the order key outside the owner calls above. Its key list is public on NEAR.
+            </li>
+          ) : (
+            <li>
+              <strong>On testnet only</strong>, the agent contract's NEAR account still holds the full access key created with it, which could request the order key. It is deleted before mainnet.
+            </li>
+          )}
           <li>
             <strong>The TEE and the MPC network</strong>: the agent runs in Intel TDX on Phala Cloud, the order key comes from NEAR's MPC network, and fills are signed by NEAR Chain Signatures.
           </li>
@@ -134,7 +142,7 @@ export default function DocsPage() {
           Audit status
         </H>
         <p>
-          The contracts have unit, fuzz and fork tests and a Slither pass. A third-party audit is still pending, so bugs may remain. Until it is done Mistline stays on testnet. The escrow also caps every market: a minimum and a limit per order and a limit on everything held for open orders, per side, read live by the order ticket. An expired order counts against that limit until it is closed, and once it has expired anyone can close it, which returns the tokens to its owner. The owner can change the limits, and they never block a cancel or a fill.
+          The contracts have unit, fuzz and fork tests and a Slither pass. A third-party audit is still pending, so bugs may remain.{network.mainnet ? " The mainnet beta keeps low order limits until it is done." : " Until it is done Mistline stays on testnet."} The escrow also caps every market: a minimum and a limit per order and a limit on everything held for open orders, per side, read live by the order ticket. An expired order counts against that limit until it is closed, and once it has expired anyone can close it, which returns the tokens to its owner. The owner can change the limits, and they never block a cancel or a fill.
         </p>
       </article>
     </div>

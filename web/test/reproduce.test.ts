@@ -9,6 +9,8 @@ import { pinnedMpcKey, reproduceCommands, rtmrsDiffer, type Reproduced } from ".
 const data = JSON.parse(readFileSync(new URL("../src/generated/deployment.json", import.meta.url), "utf8"));
 const APPROVED = data.tee.measurements.rtmrs;
 const TESTNET_KEY = "bls12381g2:xeYho48G2Sr9oJz4gw9sLGZGspeeKpHZvMDAwWvoNTRnVMFJH96GxX98TT2MRhTtsot1wcGR1Ti2Xh8PCsbYJ2enbLNdJXDvTYSK8aTE3nJ5NZXU7Kt1F6mFtReWs5pR4kj";
+// v1.signer, the mainnet key recorded in agent/src/mpc-key.ts.
+const MAINNET_KEY = "bls12381g2:24mhN4RnB2CbiUkAfukyh4s1CT6dUNd9Pc8kRnL4LvAP3tcxhUupbphmfbmwHSi66aFCiZkMgiH2KqXWJLD7JUeAFhoLS3WQbzWcpUzhERLqxyocwT9Xrd4WNvEuKavxmXdR";
 
 const sample: Reproduced = {
   dstackVersion: "0.5.15",
@@ -46,10 +48,11 @@ test("the pinned MPC CKD key is read from the docker compose", () => {
   assert.equal(pinnedMpcKey(`    environment:\n      MPC_CONTRACT_ID: v1.signer-prod.testnet\n      MPC_CKD_PUBLIC_KEY: ${TESTNET_KEY}\n`), TESTNET_KEY);
   assert.equal(pinnedMpcKey("    environment:\n      MPC_CONTRACT_ID: v1.signer-prod.testnet\n"), undefined);
   assert.equal(pinnedMpcKey("      MPC_CKD_PUBLIC_KEY: ed25519:abc\n"), undefined);
-  // The compose served now (image 14c9d1f6) predates the pin.
+  // The served compose pins the key of the network the site was synced for (older testnet images had no pin).
   const served = JSON.parse(readFileSync(new URL("../public/data/app-compose.json", import.meta.url), "utf8")).docker_compose_file as string;
   const pinned = pinnedMpcKey(served);
-  assert.ok(pinned === undefined || pinned === TESTNET_KEY);
+  if (data.chainId === 4663) assert.equal(pinned, MAINNET_KEY);
+  else assert.ok(pinned === undefined || pinned === TESTNET_KEY);
 });
 
 test("a synced reproduction equals the approved set it was recorded for", () => {

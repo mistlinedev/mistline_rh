@@ -7,7 +7,7 @@ import { decodeFunctionData, keccak256, toHex, zeroHash, type Address, type Hex 
 import { veilstopEscrowAbi } from "@veilstop/shared";
 
 import { Executor } from "../src/executor.ts";
-import { KEY_MISSES_BEFORE_SLOW, MAX_NEW_PER_SYNC, OrderBook } from "../src/orderbook.ts";
+import { KEY_MISSES_BEFORE_SLOW, OrderBook } from "../src/orderbook.ts";
 import { TriggerLoop } from "../src/loop.ts";
 import { agentKey, v1Key, ANCHOR, CHAIN_ID, ESCROW, FakeReader, fakeSigner, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
 
@@ -84,8 +84,8 @@ test("F-02 fixed: expired keyless orders are dropped without a lookup and the st
     ticks++;
     if (w.filled.length === 0) w.state.clock += POLL_MS;
   }
-  // Discovery still reads MAX_NEW_PER_SYNC ids per tick, but nothing else waits on the junk.
-  assert.equal(ticks, Math.ceil((JUNK + 1) / Number(MAX_NEW_PER_SYNC)));
+  // Discovery reads the newest ids first (audit F9-01), so the victim behind the junk fills on the first tick.
+  assert.equal(ticks, 1);
   assert.ok(w.filled[0] <= ticks * POLL_MS, `filled after ${w.filled[0]} ms`);
   assert.equal(w.state.singleGets, 0, "no lookup per order");
   assert.equal(w.store.batchReads, 1, "one batched lookup, for the victim");

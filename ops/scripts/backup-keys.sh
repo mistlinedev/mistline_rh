@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Encrypted backup of every secret the testnet operation needs, so the setup survives the loss of
 # the machine that holds them. The bundle holds the env files of the repo (escrow owner key, NEAR
-# sponsor key, Phala, Docker Hub, Supabase and NEAR AI keys) and ~/.near-credentials/testnet (the
+# sponsor key, Phala, Docker Hub, Supabase and NEAR AI keys) and ~/.near-credentials/testnet and mainnet (the
 # owner of the agent contract and the contract account itself). Code and deployments live in git.
 #
 #   bash ops/scripts/backup-keys.sh            encrypt, then copy to the VPS (ssh alias vps)
@@ -27,17 +27,22 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/mistline-keys/repo" "$stage/mistline-keys/near-credentials"
 
 count=0
-for f in ops/.env agent/.env contracts/.env web/.env.local web/.dev.vars; do
+# .local/rollout-secrets.env holds the edge token, the prune token and the edge HMAC key (only their
+# digests are in the database), .local/tee.env the TEE deploy settings, .local/mainnet-deployer.key the
+# mainnet escrow deploy key, .local/mainnet-accounts.json the NEAR mainnet account roles.
+for f in ops/.env agent/.env contracts/.env web/.env.local web/.dev.vars .local/rollout-secrets.env .local/tee.env .local/mainnet-deployer.key .local/mainnet-accounts.json; do
   if [ -f "$repo/$f" ]; then
     mkdir -p "$stage/mistline-keys/repo/$(dirname "$f")"
     cp "$repo/$f" "$stage/mistline-keys/repo/$f"
     count=$((count + 1))
   fi
 done
-if [ -d "$creds/testnet" ]; then
-  cp -r "$creds/testnet" "$stage/mistline-keys/near-credentials/testnet"
-  count=$((count + $(find "$creds/testnet" -type f | wc -l)))
-fi
+for net in testnet mainnet; do
+  if [ -d "$creds/$net" ]; then
+    cp -r "$creds/$net" "$stage/mistline-keys/near-credentials/$net"
+    count=$((count + $(find "$creds/$net" -type f | wc -l)))
+  fi
+done
 [ "$count" -gt 0 ] || { echo "nothing to back up" >&2; exit 1; }
 
 (cd "$stage/mistline-keys" && find . -type f ! -name MANIFEST | sort | xargs sha256sum > MANIFEST)

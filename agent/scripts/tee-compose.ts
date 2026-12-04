@@ -12,6 +12,8 @@ export interface TeeComposeInput {
   nearRpc: string;
   robinhoodRpc: string;
   supabaseUrl: string;
+  /** Path of the deployment file in the image. Omitted for the testnet file, the agent's default. */
+  deploymentFile?: string;
 }
 
 /** Writes the compose file text. Throws on an image without a digest or a malformed MPC key. */
@@ -40,6 +42,7 @@ export function teeComposeFile(input: TeeComposeInput): string {
     `      NEAR_RPC_URL: ${input.nearRpc}`,
     `      ROBINHOOD_RPC_URL: ${input.robinhoodRpc}`,
     `      SUPABASE_URL: ${input.supabaseUrl}`,
+    ...(input.deploymentFile ? [`      DEPLOYMENT_FILE: ${input.deploymentFile}`] : []),
     "      SESSION_POLICY: always",
     '      MIN_NOTIONAL_USD: "1"',
     '      PORT: "3140"',

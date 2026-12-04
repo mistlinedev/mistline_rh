@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { deployment } from "@/lib/deployment";
+import { deployment, network } from "@/lib/deployment";
 import { readMarket } from "@/lib/escrow";
 import { getAgents } from "@/lib/near";
 import { agentOnline } from "@/lib/status";
@@ -194,12 +194,12 @@ function RailStatus() {
   const up = agentOnline(agents.data, Date.now()) === true;
   const agent = agents.data ? (up ? "agent online" : "agent offline") : "agent …";
   return (
-    <div className="rail-foot" title={`Robinhood Chain testnet · ${agent}`}>
+    <div className="rail-foot" title={`${network.chainName} · ${agent}`}>
       <span className={`rail-dot ${agents.data && up ? "is-up" : ""}`} />
       <span className="rail-foot-text">
         {m.symbol} {market.data ? `$${formatPrice(market.data.feedPrice)}` : "…"} · {agent}
         <br />
-        Robinhood Chain testnet
+        {network.chainName}
       </span>
     </div>
   );

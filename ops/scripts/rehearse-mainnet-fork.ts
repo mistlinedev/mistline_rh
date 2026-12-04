@@ -84,7 +84,9 @@ function mainnet(step: string, args: string[], expect: "ok" | RegExp, env: Recor
   });
   const out = `${child.stdout}${child.stderr}`;
   writeFileSync(join(work, `${String(++logIndex).padStart(2, "0")}-${step.replace(/[^a-z0-9]+/gi, "-")}.log`), out);
-  const leaked = leaks(out);
+  // The deployment file path is not a secret, but a provider host label such as "robinhood-mainnet"
+  // matches its file name, so the path is left out of the leak check.
+  const leaked = leaks(out.split(deploymentFile).join(""));
   // The refusal line, plus the first listed reason when the line only introduces a list.
   const lines = out.split(/\r?\n/);
   const at = lines.findIndex((l) => l.startsWith("REFUSED") || l.startsWith("Read-back FAILED"));

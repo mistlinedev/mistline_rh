@@ -11,6 +11,9 @@ import { Account, JsonRpcProvider, KeyPair } from "near-api-js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import bs58 from "bs58";
 
+// Testnet only by design (faucet accounts, mock measurements). The mainnet TEE contract is deployed
+// with npm run tee -- contract --network mainnet.
+if (process.env.NEAR_NETWORK && process.env.NEAR_NETWORK !== "testnet") throw new Error(`deploy-agent-contract is testnet only, NEAR_NETWORK is ${process.env.NEAR_NETWORK}`);
 const RPC = "https://rpc.testnet.near.org";
 const HELPER = "https://helper.testnet.near.org/account";
 const MPC = "v1.signer-prod.testnet";

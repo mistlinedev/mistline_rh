@@ -1,57 +1,65 @@
 {
-  "network": "robinhood-testnet",
-  "chainId": 46630,
-  "escrow": "0x6fec7a7e0c5f8d3827fa21bf556792a7c7e4e2a8",
-  "escrowBlock": "160079140",
-  "agent": "0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93",
-  "usdg": "0x5e406f207f5602107e288b39bee55d0545d8ef46",
+  "network": "robinhood-mainnet",
+  "chainId": 4663,
+  "escrow": "0xe955a0997a20475318dF505AE782650a25F1C8BC",
+  "escrowBlock": "129869644",
+  "agent": "0x3De6DB64D0d142507BFFB0a92c1AB362672b4fbc",
+  "usdg": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
   "multicall3": "0xcA11bde05977b3631167028862bE2a173976CA11",
   "markets": {
     "TSLA": {
       "symbol": "TSLA",
-      "token": "0xC9f9c86933092BbbfFF3CCb4b105A4A94bf3Bd4E",
-      "feed": "0x50d0418cf2863d393cc50cf144d0cd4e28082bdf",
-      "pool": "0x99167E95c3F7338182CDB5ea629fAbcF7456bc01",
+      "token": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+      "feed": "0x4A1166a659A55625345e9515b32adECea5547C38",
+      "pool": "0xf4ACdAEEB7022862A763C9B1B885e11191c889E3",
       "fee": 3000,
+      "stockIsToken0": true
+    },
+    "NVDA": {
+      "symbol": "NVDA",
+      "token": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+      "feed": "0x379EC4f7C378F34a1B47E4F3cbeBCbAC3E8E9F15",
+      "pool": "0xd4EB21209C4D6093f80B5b84f5C45cc093EA14a3",
+      "fee": 500,
       "stockIsToken0": false
     },
     "AMZN": {
       "symbol": "AMZN",
-      "token": "0x5884aD2f920c162CFBbACc88C9C51AA75eC09E02",
-      "feed": "0xdb23708d89a9ccc353520574df6f32f8027bb3d4",
-      "pool": "0xE38bdef39fec29528735d2D1a1F6B6d35F8aDC40",
-      "fee": 3000,
-      "stockIsToken0": true
-    },
-    "PLTR": {
-      "symbol": "PLTR",
-      "token": "0x1FBE1a0e43594b3455993B5dE5Fd0A7A266298d0",
-      "feed": "0xd55d4e04e1767b4cba98161fdbe57ba7cb8046f7",
-      "pool": "0xDB130718614093b053f44C9AEf50cD73A47dD3E6",
+      "token": "0x12f190a9F9d7D37a250758b26824B97CE941bF54",
+      "feed": "0xD5a1508ceD74c084eBf3cBe853e2C968fB2a651C",
+      "pool": "0x8AC92DA74AB5F3b1d024Dc1943Ad7e15Dc4179Ef",
       "fee": 3000,
       "stockIsToken0": true
     },
     "AMD": {
       "symbol": "AMD",
-      "token": "0x71178BAc73cBeb415514eB542a8995b82669778d",
-      "feed": "0x0466f1227b4d50109d957d013a74f351246fc849",
-      "pool": "0x798aBE5064De554A81B8d16DA6001BaD98b86D7f",
+      "token": "0x86923f96303D656E4aa86D9d42D1e57ad2023fdC",
+      "feed": "0x943A29E7ae51A4798823ca9eEd2ed533B2A22C72",
+      "pool": "0x48D284A2A4d3DC1b3Da08231Fe44317e7e7Aa51f",
+      "fee": 3000,
+      "stockIsToken0": false
+    },
+    "PLTR": {
+      "symbol": "PLTR",
+      "token": "0x894E1EC2D74FFE5AEF8Dc8A9e84686acCB964F2A",
+      "feed": "0x820ABedFF239034956B7A9d2F0a331f9F075eB4c",
+      "pool": "0x851680416A4f4E1c463d45171d61ACDdBc8554c0",
       "fee": 3000,
       "stockIsToken0": false
     }
   },
   "near": {
-    "network": "testnet",
-    "agentContractId": "veilstop-agent-tee-fe2d65.testnet",
-    "ownerId": "mistline-owner-a34c6c.testnet",
-    "mpcContractId": "v1.signer-prod.testnet"
+    "network": "mainnet",
+    "agentContractId": "mistline.near",
+    "ownerId": "09c15a819bd92ca267e0fd87cf7dcf504052482a8f7ee1ae8fb41664c4d9e142",
+    "mpcContractId": "v1.signer"
   },
   "tee": {
     "platform": "Phala Cloud, Intel TDX",
     "dstackVersion": "0.5.15",
     "instanceType": "tdx.small",
-    "image": "docker.io/veils26/veilstop-agent@sha256:327db7608a502ca7b36d3d8f93954d3f3bb636d29bfe740e70b1435574141e14",
-    "composeHash": "350c2288fd739c537d66a2a4de6d1dfc0ee62b5bfa29673a91a75c3cc3ec0737",
+    "image": "docker.io/veils26/veilstop-agent@sha256:313e74e4d14b82bd63f232467443f62716e3daf07326b08f896ef580424a5031",
+    "composeHash": "0a4637e19f9d3854fcdb640518122c844710763d35b56ad3c8e9b811e321be62",
     "measurements": {
       "rtmrs": {
         "mrtd": "20038376b145055508e1a8538a864857e8180f989ea8aac4954d432c494872aa48e6946b381fe6bb28d8b9e703ed65d3",
@@ -60,13 +68,13 @@
         "rtmr2": "255b32bf5ea23ac7f1d2b94926a500abb532d6f640d26dd5c07eff7011bac2f271420a433a4c0041cad889009296ffae"
       },
       "key_provider_event_digest": "1de9cfa982eab350c1c6719fed6f35f9be554d202c26d354e498b0b9e6ad2e6e1e02df3abfa85bd8113c9ea219c16deb",
-      "app_compose_hash_payload": "350c2288fd739c537d66a2a4de6d1dfc0ee62b5bfa29673a91a75c3cc3ec0737"
+      "app_compose_hash_payload": "0a4637e19f9d3854fcdb640518122c844710763d35b56ad3c8e9b811e321be62"
     },
-    "evmAddress": "0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93",
-    "orderPublicKey": "0x94636af06c94c6c70fbe58ac37f9cda3fadda2764e65fcae40de9a0b9a5d5612",
-    "orderKeyVersion": 2,
-    "statusUrl": "https://9a138db2df0becea9ae04f64edadf0dd7005b42a-3140.dstack-pha1-prod5.phala.network/status",
-    "appId": "9a138db2df0becea9ae04f64edadf0dd7005b42a",
+    "evmAddress": "0x3De6DB64D0d142507BFFB0a92c1AB362672b4fbc",
+    "orderPublicKey": "0x2fc96bcf258ece0479ea3d7c6032a346a63a520278f4d1dec3583b23fcb6c174",
+    "orderKeyVersion": 1,
+    "statusUrl": "https://5a4b5833464807ddd784bacf422c0a3e82f7ac6b-3140.dstack-pha1-prod5.phala.network/status",
+    "appId": "5a4b5833464807ddd784bacf422c0a3e82f7ac6b",
     "reproduced": {
       "dstackVersion": "0.5.15",
       "instanceType": "tdx.small",
@@ -94,7 +102,7 @@
         "rtmr1": "786417fa26b5d90d1289025506055e511ff09fd608f4727bb3cf159279a52af23117b6248024d0b186aceabebf6f86ec",
         "rtmr2": "255b32bf5ea23ac7f1d2b94926a500abb532d6f640d26dd5c07eff7011bac2f271420a433a4c0041cad889009296ffae"
       },
-      "at": "2026-12-03T01:01:04.777Z"
+      "at": "2026-12-04T13:58:49.304Z"
     }
   }
 }

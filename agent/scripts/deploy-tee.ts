@@ -2,7 +2,7 @@
 // contract that requires a real attestation. A contract is TEE or local for life, so the TEE run
 // gets its own contract, and with it a new order key and a new Robinhood Chain agent address.
 //
-// Steps, in order (state is kept in deployments/robinhood-testnet.json under agentTee):
+// Steps, in order (state is kept in the deployment file under agentTee):
 //   npm run tee -- contract   create, deploy and initialise the TEE agent contract, approve PPIDs
 //   (cd ops && npm run set-agent -- <evm address>)   point the escrow at the new agent address
 //   npm run tee -- image      build and push the image, write docker-compose.tee.yaml
@@ -18,6 +18,12 @@
 //   npm run tee -- rotate [--send] [--wait]   start the next order key version (owner signed), with
 //                             --wait poll until an agent publishes it and pin it for npm run sync
 //
+// The NEAR network is agentTee.network of the deployment file (testnet when absent). Pick the file
+// with DEPLOYMENT_FILE or `--network mainnet` (deployments/robinhood-mainnet.json), anywhere in the
+// arguments. On mainnet nothing is created through a faucet: the agent contract, owner and sponsor
+// accounts must exist, with their ids in agentTee or AGENT_CONTRACT_ID, OWNER_ACCOUNT_ID and
+// SPONSOR_ACCOUNT_ID, and the contract and owner keys in ~/.near-credentials/mainnet.
+//
 // shade-agent-cli 2.4.0 only ships RTMRs for dstack 0.5.7 and 0.5.8, Phala's KMS no longer allows
 // 0.5.8, and Phala now fills app-compose defaults the CLI does not hash. So the CVM is deployed
 // first and the approve step reads what it measured: the static RTMRs (mrtd, rtmr0 to rtmr2) of
@@ -27,15 +33,17 @@
 // registration. npm run measurements recomputes the RTMRs with dstack-mr from the public OS image,
 // and the approve step refuses RTMRs that differ from that record, or no record at all unless
 // --allow-unreproduced is passed.
+import "./tee-args.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { Account, actions, JsonRpcProvider, KeyPair, type KeyPairString } from "near-api-js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import bs58 from "bs58";
+import { assertNearRpcNetwork, NEAR_NETWORKS } from "@veilstop/shared";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { createClient, encryptEnvVars } from "@phala/cloud";
 import { buildAppComposeForDeploy, extractAllowedEnvs } from "@neardefi/shade-agent-cli/dist/src/utils/measurements.js";
@@ -49,9 +57,14 @@ import { KNOWN_MPC_CKD_KEYS } from "../src/mpc-key.ts";
 import { agreedMpcCkdKey, teeComposeFile } from "./tee-compose.ts";
 import { checkAgainstReproduced } from "./measurements-recipe.ts";
 import { removeListedAgents } from "./tee-agents.ts";
+import { accountCreation, coldOwnerId, missingAccountError, teeAccountIds } from "./tee-network.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const DEPLOYMENT = join(ROOT, "deployments", "robinhood-testnet.json");
+const DEPLOYMENT = config.deploymentFile;
+const NET = NEAR_NETWORKS[config.nearNetwork];
+// The TEE reads the deployment file baked into the image. The testnet file is its default, so only
+// another file is named in the compose (and the testnet compose stays as it was).
+const IMAGE_DEPLOYMENT_FILE = basename(DEPLOYMENT) === "robinhood-testnet.json" ? undefined : `/app/deployments/${basename(DEPLOYMENT)}`;
 const COMPOSE = fileURLToPath(new URL("../docker-compose.tee.yaml", import.meta.url));
 // The app compose Phala built and the CVM measured, kept for audit next to the compose file.
 const APP_COMPOSE = fileURLToPath(new URL("../app-compose.tee.json", import.meta.url));
@@ -59,8 +72,7 @@ const APP_COMPOSE = fileURLToPath(new URL("../app-compose.tee.json", import.meta
 // npm run measurements hashes this file instead of a re-serialised copy.
 const APP_COMPOSE_RAW = fileURLToPath(new URL("../app-compose.tee.raw.json", import.meta.url));
 const WASM = join(ROOT, "near-agent-contract", "build", "veilstop_agent_contract.wasm");
-const CREDS = join(homedir(), ".near-credentials", "testnet");
-const HELPER = "https://helper.testnet.near.org/account";
+const CREDS = join(homedir(), ".near-credentials", NET.credentialsDir);
 const IMAGE = `docker.io/${process.env.DOCKERHUB_USERNAME ?? "veils26"}/veilstop-agent`;
 // 0.5.8 is refused by Phala's KMS since 2026-11. 0.5.15 is the newest image of the same line.
 const DSTACK_VERSION = "0.5.15";
@@ -82,10 +94,11 @@ const SEVEN_DAYS_MS = String(7 * 24 * 3_600_000);
 const TGAS_100 = 100_000_000_000_000n;
 // Public endpoints only. Everything that is not a secret is written into the compose file, so it
 // is part of the measured compose hash and a host cannot point the agent at a lying RPC.
-const ROBINHOOD_RPC = "https://rpc.testnet.chain.robinhood.com";
+// The public RPC of the deployment's chain, never ROBINHOOD_RPC_URL from agent/.env (a provider URL).
+const ROBINHOOD_RPC = config.robinhoodChain.rpcUrls.default.http[0];
 // Failover list: from Phala's shared egress IPs FastNEAR's free tier answered every other call
 // with a 429.
-const NEAR_RPC = "https://rpc.testnet.near.org,https://rpc.testnet.fastnear.com,https://archival-rpc.testnet.fastnear.com";
+const NEAR_RPC = NET.rpcUrls.join(",");
 
 const provider = new JsonRpcProvider({ url: config.nearRpcUrl });
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -98,45 +111,72 @@ function credential(accountId: string): KeyPairString {
   return JSON.parse(readFileSync(join(CREDS, `${accountId}.json`), "utf8")).private_key as KeyPairString;
 }
 
-async function ensureAccount(accountId: string): Promise<Account> {
+/** The account with its key from CREDS. Creates it through the testnet helper, never on mainnet. */
+async function ensureAccount(accountId: string, label: string): Promise<Account> {
   const file = join(CREDS, `${accountId}.json`);
-  if (!existsSync(file)) {
+  const helper = accountCreation(NET, accountId, label, existsSync(file));
+  if (helper) {
     const keyPair = KeyPair.fromRandom("ed25519");
     mkdirSync(CREDS, { recursive: true });
     // The key is on disk before the account exists, so a crash cannot lose a funded account.
     writeFileSync(file, JSON.stringify({ account_id: accountId, public_key: keyPair.getPublicKey().toString(), private_key: keyPair.toString() }), { mode: 0o600 });
-    const res = await fetch(HELPER, {
+    const res = await fetch(helper, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ newAccountId: accountId, newAccountPublicKey: keyPair.getPublicKey().toString() }),
     });
     if (!res.ok) throw new Error(`helper refused ${accountId}: HTTP ${res.status}`);
-    console.log(`created ${accountId} through the testnet helper`);
+    console.log(`created ${accountId} through the ${NET.network} helper`);
   }
   const account = new Account(accountId, provider, credential(accountId));
-  for (let i = 0; i < 30; i++) {
+  // Only a helper-created account needs time to appear. Without a helper it exists or it is an error.
+  for (let i = 0; i < (NET.helperUrl ? 30 : 1); i++) {
     try {
       await account.getState();
       return account;
     } catch {
-      await sleep(2000);
+      if (NET.helperUrl) await sleep(2000);
     }
   }
-  throw new Error(`${accountId} did not appear on chain`);
+  throw NET.helperUrl ? new Error(`${accountId} did not appear on chain`) : missingAccountError(NET, accountId, label);
+}
+
+/** Throws unless `accountId` exists on chain. Used for the sponsor, whose key is in agent/.env. */
+async function requireOnChain(accountId: string, label: string): Promise<void> {
+  await provider.viewAccount({ accountId }).catch(() => {
+    throw missingAccountError(NET, accountId, label);
+  });
 }
 
 async function stepContract() {
-  const d = readDeployment();
-  d.agentTee ??= {};
-  const t = d.agentTee;
-  t.contractId ??= `veilstop-agent-tee-${randomBytes(3).toString("hex")}.testnet`;
-  t.ownerId = config.sponsorAccountId;
-  saveDeployment(d);
-
-  const contract = await ensureAccount(t.contractId);
-  const owner = new Account(t.ownerId, provider, credential(t.ownerId));
   const wasm = new Uint8Array(readFileSync(WASM));
   const wasmHash = bs58.encode(sha256(wasm));
+  // On mainnet only the reproducible build named in EXPECTED_CODE_HASH may go out, checked before
+  // anything is written or read from the network (audit F10-10).
+  if (NET.network === "mainnet" && process.env.EXPECTED_CODE_HASH !== wasmHash) {
+    throw new Error(`the wasm in ${WASM} has code hash ${wasmHash}, set EXPECTED_CODE_HASH to the reproducible build's hash (now ${process.env.EXPECTED_CODE_HASH ?? "unset"})`);
+  }
+  // A first mainnet run starts with no deployment file: the ids come from the environment (audit F10-02).
+  const d: Deployment = existsSync(DEPLOYMENT) ? readDeployment() : {};
+  d.agentTee ??= {};
+  const t = d.agentTee;
+  const ids = teeAccountIds(
+    NET,
+    t,
+    { contractId: process.env.AGENT_CONTRACT_ID, ownerId: process.env.OWNER_ACCOUNT_ID, sponsorId: config.sponsorAccountId },
+    () => randomBytes(3).toString("hex"),
+  );
+  // Written into the file the image bakes, so the TEE agent picks the same network.
+  t.network ??= NET.network;
+  t.contractId = ids.contractId;
+  t.ownerId = ids.ownerId;
+  // The phala step must send this same sponsor into the CVM (audit F10-06).
+  t.sponsorId = config.sponsorAccountId;
+  saveDeployment(d);
+
+  if (!NET.helperUrl) await requireOnChain(config.sponsorAccountId, "sponsor");
+  const contract = await ensureAccount(t.contractId, "agent contract");
+  const owner = t.ownerId === config.sponsorAccountId ? new Account(t.ownerId, provider, credential(t.ownerId)) : await ensureAccount(t.ownerId, "owner");
   if ((await contract.getState()).codeHash !== wasmHash) {
     await contract.deployContract(wasm);
     console.log(`deployed wasm ${wasmHash}`);
@@ -195,6 +235,8 @@ async function stepImage() {
   const d = readDeployment();
   const t = d.agentTee;
   if (!t?.contractId || !t.evmAddress) throw new Error("run the contract step first");
+  // The Dockerfile copies deployments/ only, so the TEE cannot read a file from anywhere else.
+  if (dirname(resolve(DEPLOYMENT)) !== resolve(ROOT, "deployments")) throw new Error(`${DEPLOYMENT} is not in deployments/, the image would not contain it`);
   if (String(d.agent).toLowerCase() !== String(t.evmAddress).toLowerCase()) {
     throw new Error(`the escrow agent in the deployment file is ${d.agent}, run ops set-agent for ${t.evmAddress} first`);
   }
@@ -215,11 +257,15 @@ async function stepImage() {
       nearRpc: NEAR_RPC,
       robinhoodRpc: ROBINHOOD_RPC,
       supabaseUrl: config.supabaseUrl,
+      deploymentFile: IMAGE_DEPLOYMENT_FILE,
     }),
     "utf8",
   );
   t.mpcCkdPublicKey = mpcCkdPublicKey;
   t.image = image;
+  // The measurements record reads these before the first approve writes them (audit F10-01).
+  t.dstackVersion ??= DSTACK_VERSION;
+  t.instanceType ??= INSTANCE_TYPE;
   saveDeployment(d);
   console.log(`pushed ${image}, wrote agent/docker-compose.tee.yaml`);
 }
@@ -446,10 +492,10 @@ async function stepOwner() {
     console.log(`owner ${t.ownerId} is already separate from the sponsor ${sponsorId}`);
     return;
   }
-  t.pendingOwnerId ??= `mistline-owner-${randomBytes(3).toString("hex")}.testnet`;
+  t.pendingOwnerId = coldOwnerId(NET, t.pendingOwnerId, process.env.OWNER_ACCOUNT_ID, () => randomBytes(3).toString("hex"));
   saveDeployment(d);
   const coldId: string = t.pendingOwnerId;
-  await ensureAccount(coldId);
+  await ensureAccount(coldId, "owner");
   const sponsor = new Account(sponsorId, provider, credential(sponsorId));
   await sponsor.callFunction({ contractId: t.contractId, methodName: "update_owner_id", args: { owner_id: coldId }, gas: TGAS_100 });
   const info = await provider.callFunction<{ owner_id: string }>({ contractId: t.contractId, method: "get_contract_info", args: {} });
@@ -471,6 +517,15 @@ async function stepPhala() {
   const t = d.agentTee;
   if (!t?.image) throw new Error("run the image step first");
   if (t.phala?.vmUuid) throw new Error(`CVM ${t.phala.vmUuid} already exists, run the delete step first`);
+  // The CVM gets the sponsor of the env: it must be the one the contract step recorded, and the key
+  // must be an access key of that account, or the agent never funds itself (audit F10-06).
+  if (t.sponsorId && t.sponsorId !== config.sponsorAccountId) {
+    throw new Error(`SPONSOR_ACCOUNT_ID is ${config.sponsorAccountId}, the contract step recorded ${t.sponsorId}`);
+  }
+  const sponsorKey = KeyPair.fromString(config.sponsorPrivateKey as KeyPairString).getPublicKey().toString();
+  await provider.viewAccessKey({ accountId: config.sponsorAccountId, publicKey: sponsorKey }).catch(() => {
+    throw new Error(`SPONSOR_PRIVATE_KEY is not an access key of ${config.sponsorAccountId} on NEAR ${NET.network}`);
+  });
   const client = createClient({ apiKey: phalaApiKey() });
   // The CLI's deployToPhala aborts when Phala's compose hash differs from its local one, and
   // Phala now fills app-compose defaults the CLI does not know. Phala's hash is what dstack
@@ -478,7 +533,7 @@ async function stepPhala() {
   const allowedEnvs = extractAllowedEnvs(COMPOSE);
   const provision = await client.provisionCvm({
     // Unique per image, so a new CVM can boot next to the old one during a swap.
-    name: `veilstop-agent-testnet-${t.image.split("sha256:")[1]?.slice(0, 8) ?? Date.now().toString(36)}`,
+    name: `veilstop-agent-${NET.network}-${t.image.split("sha256:")[1]?.slice(0, 8) ?? Date.now().toString(36)}`,
     instance_type: INSTANCE_TYPE,
     image: `dstack-${DSTACK_VERSION}`,
     kms: "PHALA",
@@ -672,4 +727,7 @@ if (!step || !steps[step]) {
   console.error(`usage: npm run tee -- ${Object.keys(steps).join("|")}`);
   process.exit(1);
 }
+// Every step reads and signs through config.nearRpcUrl: refuse an RPC that serves the other network
+// (NEAR_RPC_URL in agent/.env once pointed a mainnet run at testnet, audit F11-01).
+await assertNearRpcNetwork(config.nearRpcUrls, NET.network);
 await steps[step]();

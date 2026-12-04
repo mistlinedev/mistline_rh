@@ -1,13 +1,12 @@
 import { chainAdapters, contracts, utils, type MPCSignature } from "chainsig.js";
 import { createPublicClient, http, type Address, type Hex } from "viem";
-import { robinhoodTestnet } from "@veilstop/shared";
 
 import { config, ROBINHOOD_SIGNING_PATH } from "./config.ts";
 
 const { toRSV, uint8ArrayToHex } = utils.cryptography;
 
 export const publicClient = createPublicClient({
-  chain: robinhoodTestnet,
+  chain: config.robinhoodChain,
   transport: http(config.robinhoodRpcUrl),
 });
 

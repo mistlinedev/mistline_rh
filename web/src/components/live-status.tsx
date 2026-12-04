@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { deployment } from "@/lib/deployment";
+import { deployment, network } from "@/lib/deployment";
 import { readMarket } from "@/lib/escrow";
 import { agentLabel } from "@/lib/liveness";
 import { useAgentLiveness } from "@/lib/use-agent";
@@ -20,7 +20,7 @@ export function LiveStatus() {
   return (
     <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full border border-line/80 bg-bg/50 px-3 py-1 text-xs text-muted backdrop-blur-md">
       <span className="flex items-center gap-1.5">
-        <Dot tone="live" /> Live on Robinhood Chain testnet
+        <Dot tone="live" /> Live on {network.chainName}
       </span>
       {m && (
         <span className="flex items-center gap-1.5">

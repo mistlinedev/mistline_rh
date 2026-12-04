@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Fraunces, Geist, Geist_Mono } from "next/font/google";
 
 import { Footer, Header } from "@/components/chrome";
+import { network } from "@/lib/deployment";
 import { CursorMist } from "@/components/cursor-mist";
 import { Providers } from "@/components/providers";
 import { Rail } from "@/components/rail";
@@ -19,7 +20,7 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mistline.tech";
 const title = "Mistline: private stop-loss for Robinhood Chain Stock Tokens";
 const description =
   "Stop-loss, take-profit, trailing stop, bracket and buy orders whose prices stay encrypted until they fill. Executed by a NEAR-attested TEE agent and re-checked onchain.";
-const card = { url: "/og.png", width: 1200, height: 630, alt: "Mistline. Your exits, in the mist. Live on Robinhood Chain testnet." };
+const card = { url: "/og.png", width: 1200, height: 630, alt: `Mistline. Your exits, in the mist. Live on ${network.chainName}.` };
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

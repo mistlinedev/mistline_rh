@@ -34,10 +34,16 @@ test("the guard knows the same public RPCs as the shared chains", () => {
   assert.equal(PUBLIC_RPCS[46630], robinhoodTestnet.rpcUrls.default.http[0]);
 });
 
-test("a mainnet build without a provider RPC is refused", async () => {
-  const { problems } = await checkRpc({ chainId: 4663, provider: "", fetch: rpcAnswering(4663) });
+test("a mainnet build without a provider RPC reads through the public RPC", async () => {
+  const { problems, notes } = await checkRpc({ chainId: 4663, provider: "", fetch: rpcAnswering(4663) });
+  assert.deepEqual(problems, []);
+  assert.match(notes.join(" "), /public RPC only/);
+});
+
+test("a mainnet build still refuses a fork override without a provider", async () => {
+  const { problems } = await checkRpc({ chainId: 4663, provider: "", fork: "http://127.0.0.1:8545", fetch: rpcAnswering(4663) });
   assert.equal(problems.length, 1);
-  assert.match(problems[0], /NEXT_PUBLIC_RPC_PROVIDER_URL is empty/);
+  assert.match(problems[0], /fork override/);
 });
 
 test("a mainnet build with a provider on another chain is refused, and the message hides the key", async () => {

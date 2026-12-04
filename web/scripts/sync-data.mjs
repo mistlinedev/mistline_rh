@@ -16,24 +16,30 @@
 // F-05), and a URL that is not a Phala gateway URL for the agent's port stops the sync.
 // The dstack-mr reproduction of the measurements (agentTee.reproduced, written in agent/ by
 // `npm run measurements -- --record`) is copied as tee.reproduced for the recipe on /verify.
+// The NEAR network is agentTee.network (testnet when absent, NEAR_NETWORK must agree), written as
+// near.network with its MPC contract, and the web app picks its NEAR RPCs from it. DEPLOYMENT_FILE
+// picks another deployment file (default deployments/robinhood-testnet.json).
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { statusUrlOf } from "../src/agent-status/relay.mjs";
+import { deploymentNearNetwork, NEAR_NETWORKS } from "../../packages/shared/src/near-network.ts";
 
 const root = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const web = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 
-const d = JSON.parse(readFileSync(root("deployments/robinhood-testnet.json"), "utf8"));
+const d = JSON.parse(readFileSync(process.env.DEPLOYMENT_FILE || root("deployments/robinhood-testnet.json"), "utf8"));
 const t = d.agentTee;
+const nearNet = NEAR_NETWORKS[deploymentNearNetwork(d, process.env.NEAR_NETWORK)];
 if (!t?.contractId || !t.measurements || !t.composeHash) throw new Error("deployment has no approved TEE agent");
 
 const appCompose = JSON.stringify(JSON.parse(readFileSync(root("agent/app-compose.tee.json"), "utf8")));
 const hash = createHash("sha256").update(appCompose).digest("hex");
 if (hash !== t.composeHash) throw new Error(`app compose hashes to ${hash}, approved ${t.composeHash}`);
 
-const NEAR_RPC_URLS = ["https://archival-rpc.testnet.fastnear.com", "https://rpc.testnet.near.org"];
+// Two independent RPCs that must agree on the order key.
+const NEAR_RPC_URLS = [nearNet.archivalRpcUrl, nearNet.rpcUrls[0]];
 const ORDER_KEY = /^0x[0-9a-f]{64}$/i;
 
 /** A no-argument view from every RPC that answers, as { url, key } with key the parsed answer. */
@@ -62,6 +68,9 @@ async function readOrderKeys(contractId, method = "get_order_public_key") {
 async function pinOrderKey() {
   const pinned = t.orderPublicKey;
   if (pinned !== undefined && (typeof pinned !== "string" || !ORDER_KEY.test(pinned))) throw new Error(`agentTee.orderPublicKey ${JSON.stringify(pinned)} is not a 32 byte hex key`);
+  // On mainnet the key users seal to must come from the reviewed deployment file, never from whatever
+  // the RPCs answer at sync time (audit F11-07).
+  if (nearNet.network === "mainnet" && !pinned) throw new Error("mainnet deployment file has no agentTee.orderPublicKey: read it from two RPCs, compare with /verify, pin it, then sync");
   const answers = await readOrderKeys(t.contractId);
   if (answers.length === 0) {
     if (!pinned) throw new Error("no NEAR RPC answered get_order_public_key and the deployment file has no agentTee.orderPublicKey, refusing to sync without a pinned order key");
@@ -137,10 +146,10 @@ const out = {
     Object.entries(d.markets).map(([symbol, m]) => [symbol, { symbol, token: m.token, feed: m.feed, pool: m.pool, fee: m.fee, stockIsToken0: m.stockIsToken0 }]),
   ),
   near: {
-    network: "testnet",
+    network: nearNet.network,
     agentContractId: t.contractId,
     ownerId: t.ownerId,
-    mpcContractId: "v1.signer-prod.testnet",
+    mpcContractId: nearNet.mpcContractId,
   },
   tee: {
     platform: "Phala Cloud, Intel TDX",

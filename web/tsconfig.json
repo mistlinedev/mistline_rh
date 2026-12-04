@@ -26,6 +26,9 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@veilstop/active-chain": [
+        "./src/lib/active-chain/testnet.ts"
       ]
     }
   },

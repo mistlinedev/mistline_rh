@@ -1,5 +1,6 @@
 // Rules for the RPC a build bakes into the page (scripts/check-rpc.mjs runs them before next build).
-// A mainnet build needs a provider RPC that answers the mainnet chain id, and no fork override.
+// A mainnet build may run on the chain's public RPC alone (decided 2026-12-03 for the beta: a provider
+// key in the page bundle is public anyway) and must not use a fork override.
 // Any build with a provider RPC checks that it serves the deployment's chain. Messages name only the
 // provider's host, because the rest of the URL usually carries the provider key.
 
@@ -51,8 +52,7 @@ export async function checkRpc({ chainId, provider, fork, fetch: send = fetch, t
   }
 
   if (!p) {
-    if (mainnet) problems.push("NEXT_PUBLIC_RPC_PROVIDER_URL is empty, a mainnet build needs a provider RPC with the public RPC as fallback");
-    else notes.push("no provider RPC, page reads use the public RPC");
+    notes.push(mainnet ? "no provider RPC, mainnet page reads use the public RPC only (fine for the beta, add a domain-restricted provider key when traffic grows)" : "no provider RPC, page reads use the public RPC");
     return { problems, notes };
   }
 

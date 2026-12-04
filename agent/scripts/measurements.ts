@@ -5,6 +5,7 @@
 //   npm run measurements -- --record              also write agentTee.reproduced for npm run sync and /verify
 //   npm run measurements -- --record --no-chain   before an approve: record after the image, sha256sum
 //                                                 and commit checks only, with no on-chain comparison
+//   --network mainnet (or DEPLOYMENT_FILE)        another deployment file, read on its NEAR network
 //
 // Steps: download the official dstack guest OS release and check its tarball hash, its os_image_hash
 // (sha256 of sha256sum.txt) and every file in sha256sum.txt. Clone dstack at the release tag and
@@ -20,13 +21,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { deploymentNearNetwork, NEAR_NETWORKS } from "@veilstop/shared";
+
 import { appComposeHash, checkSha256Sums, diffRtmrs, DSTACK_MR, parseRtmrs, recipeFor, RTMR_NAMES, RUST_IMAGE, VERIFIER_IMAGE, HOST_FLAGS, type Reproduced, type Rtmrs } from "./measurements-recipe.ts";
+import { networkEnv, splitNetworkFlag } from "./tee-network.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const DEPLOYMENT = join(ROOT, "deployments", "robinhood-testnet.json");
+const selected = { ...process.env, ...networkEnv(splitNetworkFlag(process.argv.slice(2)).network, process.env, ROOT) };
+const DEPLOYMENT = selected.DEPLOYMENT_FILE || join(ROOT, "deployments", "robinhood-testnet.json");
 const APP_COMPOSE = join(ROOT, "agent", "app-compose.tee.json");
 const APP_COMPOSE_RAW = join(ROOT, "agent", "app-compose.tee.raw.json");
-const NEAR_RPCS = ["https://rpc.testnet.near.org", "https://archival-rpc.testnet.fastnear.com"];
+const d = JSON.parse(readFileSync(DEPLOYMENT, "utf8"));
+// Two independent RPCs of the deployment's NEAR network that must agree.
+const nearNet = NEAR_NETWORKS[deploymentNearNetwork(d, selected.NEAR_NETWORK)];
+const NEAR_RPCS = [nearNet.rpcUrls[0], nearNet.archivalRpcUrl];
 const record = process.argv.includes("--record");
 // Pre-approval mode: the new CVM's set is not on chain yet, and the approve step compares the CVM's
 // RTMRs with what this run records.
@@ -103,7 +111,6 @@ function dstackMr(work: string): string {
   return join(bin, "dstack-mr");
 }
 
-const d = JSON.parse(readFileSync(DEPLOYMENT, "utf8"));
 const t = d.agentTee;
 if (!t?.contractId || !t.dstackVersion || !t.instanceType) throw new Error("no agentTee contract, dstackVersion and instanceType in the deployment file");
 const recipe = recipeFor(t.dstackVersion, t.instanceType);

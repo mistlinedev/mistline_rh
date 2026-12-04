@@ -28,7 +28,9 @@ test("without a pinned key the live answer is used as before", () => {
 
 test("the generated deployment pins the same key as the deployment file", () => {
   const generated = JSON.parse(readFileSync(new URL("../src/generated/deployment.json", import.meta.url), "utf8"));
-  const source = JSON.parse(readFileSync(new URL("../../deployments/robinhood-testnet.json", import.meta.url), "utf8"));
+  // The generated data follows the deployment it was synced from (mainnet since launch, testnet for deploy:testnet).
+  const file = generated.chainId === 4663 ? "robinhood-mainnet.json" : "robinhood-testnet.json";
+  const source = JSON.parse(readFileSync(new URL(`../../deployments/${file}`, import.meta.url), "utf8"));
   assert.match(generated.tee.orderPublicKey, /^0x[0-9a-f]{64}$/);
   assert.equal(generated.tee.orderPublicKey, source.agentTee.orderPublicKey.toLowerCase());
 });

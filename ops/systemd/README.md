@@ -56,6 +56,8 @@ The log line adds `historyLoading`, `loadingSince`, `agentEth`, `sponsorNear`, `
   src/agent-watch.ts        copy of ops/src/agent-watch.ts
   src/watch-checks.ts       copy of ops/src/watch-checks.ts
   src/market-hours.ts       copy of ops/src/market-hours.ts
+  src/near-network.ts       copy of packages/shared/src/near-network.ts (not of ops/src/near-network.ts,
+                            which only re-exports it). The NEAR RPCs follow agentTee.network in deployment.json
   deployment.json           copy of deployments/robinhood-testnet.json
   package.json              {"type": "module"}
   .env                      TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, DEPLOYMENT_FILE=deployment.json (mode 600),

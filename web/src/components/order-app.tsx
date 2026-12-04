@@ -9,7 +9,7 @@ import type { Address } from "viem";
 
 import { chain } from "@/lib/chain";
 import { cancelOrder, createOrder, STEP_LABELS, type CreateStep } from "@/lib/create";
-import { deployment, explorerTx } from "@/lib/deployment";
+import { deployment, explorerTx, network } from "@/lib/deployment";
 import { explain } from "@/lib/errors";
 import { readBalances, readMarket, readOrders, readOrderSlippageLimits, readOwnerChanges, readPoolBook, type MarketState, type OrderRecord } from "@/lib/escrow";
 import { changeIsLive } from "@/lib/owner-changes";
@@ -28,7 +28,6 @@ import { EarningsNote } from "./earnings-note";
 import { ShakeoutCheck } from "./shakeout-check";
 import { Dot, ErrorLine, ExtLink, Pill, SectionTitle, Skeleton } from "./ui";
 
-const FAUCET = "https://faucet.testnet.chain.robinhood.com";
 // v2 since the box also accepts the Terms, so an earlier tick does not count for them.
 const DISCLAIMER_KEY = "veilstop:disclaimer:v2";
 const POLL = 30_000;
@@ -482,7 +481,7 @@ function Ticket(props: { ticket: TicketState; market?: MarketState; balance?: bi
 
       {wrongChain ? (
         <button onClick={() => switchChain({ chainId: chain.id })} className="btn-primary mt-4 h-11 w-full rounded-xl font-medium">
-          Switch to Robinhood Chain testnet
+          Switch to {network.chainName}
         </button>
       ) : (
         <button onClick={submit} disabled={!ready} className="btn-primary mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl font-medium">
@@ -491,13 +490,23 @@ function Ticket(props: { ticket: TicketState; market?: MarketState; balance?: bi
         </button>
       )}
 
-      {address && !buy && balance === 0n && (
+      {address && !buy && balance === 0n && network.testFunds && (
         <p className="mt-3 text-xs text-muted">
-          No test {symbol} yet. The <ExtLink href={FAUCET}>Robinhood Chain faucet</ExtLink> gives 5 per day.
+          No test {symbol} yet. The <ExtLink href={network.testFunds.url}>{network.testFunds.name}</ExtLink> gives {network.testFunds.perDay} per day.
         </p>
       )}
-      {address && buy && usdgBalance === 0n && <p className="mt-3 text-xs text-muted">This wallet holds no test USDG yet. A filled sell order pays out USDG.</p>}
-      {address && eth === 0n && <p className="mt-2 text-xs text-warn">This wallet has no testnet ETH for gas. Get some from the faucet first.</p>}
+      {address && buy && usdgBalance === 0n && <p className="mt-3 text-xs text-muted">This wallet holds no {network.testWord}USDG yet. A filled sell order pays out USDG.</p>}
+      {address && eth === 0n && (
+        <p className="mt-2 text-xs text-warn">
+          {network.testFunds ? (
+            <>
+              This wallet has no {network.networkWord} ETH for gas. Get some from the <ExtLink href={network.testFunds.url}>{network.testFunds.name}</ExtLink> first.
+            </>
+          ) : (
+            `This wallet has no ETH for gas. You need a little ETH on ${network.chainName} for gas.`
+          )}
+        </p>
+      )}
       {failure && <p className="mt-3 text-sm text-warn">{failure}</p>}
       {created && (
         <p className="mt-3 text-sm text-done">

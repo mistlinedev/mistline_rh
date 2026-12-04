@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAccount, useConnect, useConnectors, useDisconnect, useSwitchChain } from "wagmi";
 
 import { chain } from "@/lib/chain";
+import { network } from "@/lib/deployment";
 import { shortHex } from "@/lib/units";
 import { useDocked } from "@/lib/use-docked";
 
@@ -60,7 +61,7 @@ export function Header() {
           <span className="hidden min-[420px]:inline">Mistline</span>
         </Link>
         {/* The landing header stays empty over the lake: the rail and the hero buttons lead into the app. */}
-        {!home && <span className="hidden rounded-full border border-line px-2 py-0.5 text-[0.7rem] text-muted sm:inline">Robinhood Chain testnet</span>}
+        {!home && <span className="hidden rounded-full border border-line px-2 py-0.5 text-[0.7rem] text-muted sm:inline">{network.chainName}</span>}
         <nav className={`ml-auto items-center gap-1 text-sm ${home ? "hidden" : "flex"}`}>
           {NAV.map((n) => (
             <Link
@@ -204,6 +205,7 @@ const FOOTER: { title: string; links: { href: string; label: string; external?: 
       { href: "/app/", label: "Place an order" },
       { href: "/verify/", label: "Verify the agent" },
       { href: "/docs/", label: "How it works" },
+      { href: "/token/", label: "$MSLN token" },
     ],
   },
   {
@@ -235,7 +237,7 @@ export function Footer() {
           <p className="mt-4 font-display text-2xl leading-tight">
             Your exits, <em className="mist-em">in the mist.</em>
           </p>
-          <p className="mt-3 max-w-xs text-sm text-muted">Runs on Robinhood Chain testnet with test tokens only.</p>
+          <p className="mt-3 max-w-xs text-sm text-muted">{network.mainnet ? `Runs on ${network.chainName}.` : `Runs on ${network.chainName} with test tokens only.`}</p>
         </div>
         {FOOTER.map((col) => (
           <div key={col.title}>

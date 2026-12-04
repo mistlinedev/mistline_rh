@@ -7,6 +7,7 @@
 #
 #   repo/<path>              goes to the same path in a clone of the veilstop repo
 #   near-credentials/testnet goes to ~/.near-credentials/testnet
+#   near-credentials/mainnet goes to ~/.near-credentials/mainnet
 #
 # Delete the unpacked folder once the files are in place. A wrong passphrase stops with "bad decrypt" or a tar error and leaves an empty folder.
 set -euo pipefail

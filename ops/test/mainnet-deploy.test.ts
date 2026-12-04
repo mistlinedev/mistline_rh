@@ -617,3 +617,10 @@ test("plan sends setMarket but not setCaps when the caps landed and setMarket di
   markets.AMZN.config = { ...markets.AMZN.config, feed: zeroAddress };
   assert.deepEqual(plan(expected, { escrow: { owner: DEPLOYER, pendingOwner: zeroAddress, markets } }), [{ kind: "setMarket", symbol: "AMZN" }, { kind: "transferOwnership" }]);
 });
+
+test("readbackProblems: a log scan that misses a market the escrow holds is incomplete (F11-04)", () => {
+  const partial = { ...goodEscrow(ADMIN, zeroAddress), marketTokens: MAINNET_MARKETS.filter((m) => m.symbol !== "NVDA").map((m) => m.token) };
+  assert.match(readbackProblems(expected, partial).problems.join(), /NVDA: set on the escrow but missing from the MarketUpdated logs/);
+  const empty = { ...goodEscrow(ADMIN, zeroAddress), marketTokens: [] };
+  assert.equal(readbackProblems(expected, empty).problems.filter((p) => /missing from the MarketUpdated logs/.test(p)).length, MAINNET_MARKETS.length);
+});

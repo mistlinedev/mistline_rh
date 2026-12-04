@@ -3,6 +3,7 @@ import Link from "next/link";
 import { LanternBook, LitQuote, Marquee, Emerge, PinnedFill } from "@/components/landing/parts";
 import { MistScene } from "@/components/landing/mist-scene";
 import { LiveStatus } from "@/components/live-status";
+import { network } from "@/lib/deployment";
 import { TSLA_CLOSES } from "@/lib/tsla-closes";
 
 import "./landing.css";
@@ -55,7 +56,7 @@ export default function Landing() {
               </p>
               <div className="mt-6 flex flex-wrap gap-2.5">
                 <Link href="/app/" className="btn-primary inline-flex h-12 items-center rounded-full px-6 font-medium">
-                  Place a test order
+                  {network.mainnet ? "Place an order" : "Place a test order"}
                 </Link>
                 <Link href="#who-sees" className="btn-ghost inline-flex h-12 items-center rounded-full px-6 font-medium">
                   Look closer
@@ -74,7 +75,7 @@ export default function Landing() {
               Nobody sees your stop. <em className="italic text-amber">Until it fills.</em>
             </h2>
             <p data-emerge className="mt-6 max-w-md text-muted">
-              Shine a light over the escrow and pick whose eyes you borrow. These are its newest orders, read live from Robinhood Chain testnet.
+              Shine a light over the escrow and pick whose eyes you borrow. These are its newest orders, read live from {network.chainName}.
             </p>
           </div>
           <div data-emerge>
@@ -111,11 +112,13 @@ export default function Landing() {
             only at the fill.
           </h2>
           <p data-emerge className="mt-6 max-w-md text-muted">
-            Robinhood Chain testnet, test TSLA from the faucet, and a private copilot that drafts the order for you.
+            {network.mainnet
+              ? `${network.chainName} Stock Tokens, and a private copilot that drafts the order for you.`
+              : `${network.chainName}, test TSLA from the faucet, and a private copilot that drafts the order for you.`}
           </p>
           <div className="mt-8 flex flex-wrap gap-2.5">
             <Link href="/app/" className="btn-primary inline-flex h-12 items-center rounded-full px-6 font-medium">
-              Place a test order
+              {network.mainnet ? "Place an order" : "Place a test order"}
             </Link>
             <Link href="/verify/" className="btn-ghost inline-flex h-12 items-center rounded-full px-6 font-medium">
               Verify the agent

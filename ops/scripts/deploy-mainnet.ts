@@ -44,6 +44,7 @@ import {
   buildFacts,
   creationNonce,
   deployingRecord,
+  keepAgentTee,
   deploymentRecord,
   ethText,
   loadDeployerKey,
@@ -101,7 +102,10 @@ async function readFileJson(): Promise<Record<string, any> | undefined> {
 
 async function writeRecord(record: Record<string, unknown>): Promise<void> {
   await mkdir(dirname(deploymentFile), { recursive: true });
-  await writeFile(deploymentFile, `${JSON.stringify(record, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2)}\n`, "utf8");
+  // `npm run tee -- --network mainnet` keeps its agentTee section in the same file (audit M7-01), so
+  // every rewrite carries it over.
+  const out = keepAgentTee(record, await readFileJson());
+  await writeFile(deploymentFile, `${JSON.stringify(out, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2)}\n`, "utf8");
 }
 
 const sideText = (s: { maxOrder: bigint; maxOpen: bigint; minOrder: bigint }, decimals: number) =>

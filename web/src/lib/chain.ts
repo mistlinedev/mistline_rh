@@ -1,12 +1,11 @@
 import { createPublicClient, defineChain, fallback, http, type Chain, type Transport } from "viem";
 import { createConfig } from "wagmi";
 import { injected } from "wagmi/connectors";
-import { robinhoodMainnet, robinhoodTestnet } from "@veilstop/shared";
-
-import { deployment } from "./deployment.ts";
+import { activeChain, deployment } from "./deployment.ts";
 import { pageRpcUrls } from "./rpc.ts";
 
-const base: Chain = deployment.chainId === robinhoodMainnet.id ? robinhoodMainnet : robinhoodTestnet;
+// Only the synced deployment's chain is in the bundle (next.config.ts aliases @veilstop/active-chain).
+const base: Chain = activeChain;
 
 // Page reads go to the provider RPC first and fall back to the public one (rpc.ts). The chain object
 // below keeps only the public RPC, which is what a wallet gets when it adds the chain.

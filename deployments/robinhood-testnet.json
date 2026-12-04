@@ -171,8 +171,8 @@
     "evmAddress": "0x33bdE2dA8e28817D8AbbB816285C8DAc9712fc93",
     "orderPublicKey": "0x94636af06c94c6c70fbe58ac37f9cda3fadda2764e65fcae40de9a0b9a5d5612",
     "wasmHash": "3tDJsHNk9iby2N76hMZzhuL1dC6ib4MV8QPrnjak3pED",
-    "image": "docker.io/veils26/veilstop-agent@sha256:327db7608a502ca7b36d3d8f93954d3f3bb636d29bfe740e70b1435574141e14",
-    "composeHash": "350c2288fd739c537d66a2a4de6d1dfc0ee62b5bfa29673a91a75c3cc3ec0737",
+    "image": "docker.io/veils26/veilstop-agent@sha256:84900174449d244db5f00e87b8111282a22010eea0f7ed14b6d150430b20c668",
+    "composeHash": "bab2c286076e6170b8fa3c30858a55978edacd0c99f013f4325a6c5c25a331d2",
     "dstackVersion": "0.5.15",
     "instanceType": "tdx.small",
     "measurements": {
@@ -183,7 +183,7 @@
         "rtmr2": "255b32bf5ea23ac7f1d2b94926a500abb532d6f640d26dd5c07eff7011bac2f271420a433a4c0041cad889009296ffae"
       },
       "key_provider_event_digest": "1de9cfa982eab350c1c6719fed6f35f9be554d202c26d354e498b0b9e6ad2e6e1e02df3abfa85bd8113c9ea219c16deb",
-      "app_compose_hash_payload": "350c2288fd739c537d66a2a4de6d1dfc0ee62b5bfa29673a91a75c3cc3ec0737"
+      "app_compose_hash_payload": "bab2c286076e6170b8fa3c30858a55978edacd0c99f013f4325a6c5c25a331d2"
     },
     "deletedCvms": [
       "b3c8febe-c943-4270-8776-60525a271f54",
@@ -198,9 +198,11 @@
       "216853cf-cb85-423c-ad8d-4ac6b77af0fd",
       "8bdb397f-1203-4683-8359-6c25473e3387",
       "2b4786e0-62c6-479a-acc0-175a2c5f8f72",
-      "0a14f3b4-1abc-4aa8-8e35-eccf4b09c9f6"
+      "0a14f3b4-1abc-4aa8-8e35-eccf4b09c9f6",
+      "c2265763-17f0-41f1-b3f0-51fe6ed8d31e",
+      "5718a71d-fcda-45a4-a796-bf6c141cf927"
     ],
-    "contractCodeHash": "GwqAfEBuNVVD3bPUemZu7Fu1v12DPBJqEWCwRMB5coey",
+    "contractCodeHash": "ATHLjTCVjvGura1YT1bUMdjyobDyMkXcNHnErNLZHQPF",
     "orderKeyVersion": 2,
     "mpcCkdPublicKey": "bls12381g2:xeYho48G2Sr9oJz4gw9sLGZGspeeKpHZvMDAwWvoNTRnVMFJH96GxX98TT2MRhTtsot1wcGR1Ti2Xh8PCsbYJ2enbLNdJXDvTYSK8aTE3nJ5NZXU7Kt1F6mFtReWs5pR4kj",
     "reproduced": {
@@ -230,15 +232,15 @@
         "rtmr1": "786417fa26b5d90d1289025506055e511ff09fd608f4727bb3cf159279a52af23117b6248024d0b186aceabebf6f86ec",
         "rtmr2": "255b32bf5ea23ac7f1d2b94926a500abb532d6f640d26dd5c07eff7011bac2f271420a433a4c0041cad889009296ffae"
       },
-      "at": "2026-12-03T01:01:04.777Z"
+      "at": "2026-12-04T05:00:13.326Z"
     },
     "phala": {
-      "vmUuid": "c2265763-17f0-41f1-b3f0-51fe6ed8d31e",
-      "appId": "9a138db2df0becea9ae04f64edadf0dd7005b42a",
-      "composeHash": "350c2288fd739c537d66a2a4de6d1dfc0ee62b5bfa29673a91a75c3cc3ec0737",
+      "vmUuid": "12a25a25-1cec-452f-9b63-5364082ac65b",
+      "appId": "e36e75204f582c9938618a0d48a075b565fe9464",
+      "composeHash": "bab2c286076e6170b8fa3c30858a55978edacd0c99f013f4325a6c5c25a331d2",
       "osImageHash": "4597735f1a38ad8ec9f781356b88737fc052062deb7c9aaa4be89bf1b35643ca",
-      "dashboard": "https://cloud.phala.network/dashboard/cvms/c2265763-17f0-41f1-b3f0-51fe6ed8d31e",
-      "statusUrl": "https://9a138db2df0becea9ae04f64edadf0dd7005b42a-3140.dstack-pha1-prod5.phala.network/status"
+      "dashboard": "https://cloud.phala.network/dashboard/cvms/12a25a25-1cec-452f-9b63-5364082ac65b",
+      "statusUrl": "https://e36e75204f582c9938618a0d48a075b565fe9464-3140.dstack-pha1-prod5.phala.network/status"
     }
   },
   "escrowV4": "0x9936175d7c6df75e019b32056013580ecd0439f7",

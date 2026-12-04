@@ -14,6 +14,7 @@
     "test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "tee": "node --experimental-strip-types --no-warnings scripts/deploy-tee.ts",
+    "agent-eth": "node --experimental-strip-types --no-warnings scripts/agent-eth.ts",
     "measurements": "node --experimental-strip-types --no-warnings scripts/measurements.ts"
   },
   "dependencies": {

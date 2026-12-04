@@ -5,7 +5,7 @@ import { zeroHash, type Address, type Hex } from "viem";
 import { Executor } from "../src/executor.ts";
 import { FeedHistory, type FeedReader, type Round } from "../src/feed-history.ts";
 import { TriggerLoop } from "../src/loop.ts";
-import { MAX_NEW_PER_SYNC, OrderBook } from "../src/orderbook.ts";
+import { BACKFILL_PER_SYNC, MAX_NEW_PER_SYNC, OrderBook } from "../src/orderbook.ts";
 import { agentKey, v1Key, ANCHOR, CHAIN_ID, ESCROW, FakeReader, fakeSigner, MemoryStore, OWNER, placeOrder, TOKEN } from "./fixtures.ts";
 
 // Regressions for the internal audit of 2026-11-29. The audit probes behind them (notes/audit-2026-11-29/probes,
@@ -49,17 +49,26 @@ test("a short getOrders answer is refused and the ids are read again", async () 
   assert.equal(book.open().length, 1);
 });
 
-test("an inflated nextOrderId is read in bounded steps", async () => {
-  const { reader, book } = await setup();
+test("an inflated nextOrderId is read in bounded steps and consumes no id (audit F10-07)", async () => {
+  const { reader, store, book } = await setup();
+  await placeOrder(reader, store, [STOP]);
+  const realNext = reader.nextOrderId.bind(reader);
+  const realOrders = reader.getOrders.bind(reader);
   reader.nextOrderId = async () => 3_000_000n;
   const asked: number[] = [];
   reader.getOrders = async (ids: readonly bigint[]) => {
     asked.push(ids.length);
     return ids.map(() => ({ owner: OWNER, expiry: 0n, status: 0, buy: false, token: TOKEN, createdAt: 0n, ...ANCHOR, amount: 0n, commitmentA: zeroHash, commitmentB: zeroHash }));
   };
+  // Ids below nextOrderId that read as never written mean the reads disagree: the sync stops, one bounded read each.
+  await assert.rejects(book.sync(), /reads disagree/);
+  await assert.rejects(book.sync(), /reads disagree/);
+  assert.deepEqual(asked, [Number(MAX_NEW_PER_SYNC + BACKFILL_PER_SYNC), Number(MAX_NEW_PER_SYNC + BACKFILL_PER_SYNC)]);
+  // Once the RPC answers consistently again, the real order is still found: nothing was skipped.
+  reader.nextOrderId = realNext;
+  reader.getOrders = realOrders;
   await book.sync();
-  await book.sync();
-  assert.deepEqual(asked, [Number(MAX_NEW_PER_SYNC), Number(MAX_NEW_PER_SYNC)]);
+  assert.equal(book.open().length, 1);
 });
 
 function loopWith(reader: FakeReader, book: OrderBook, tokens: Address[], logs: string[]) {

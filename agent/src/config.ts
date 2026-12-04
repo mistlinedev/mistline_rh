@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
+import { nearSettings, robinhoodMainnet, robinhoodTestnet } from "@veilstop/shared";
 
 import { DEFAULT_FLOOR_NEAR, DEFAULT_TARGET_NEAR } from "./funding.ts";
 import { parseSessionPolicy } from "./session.ts";
@@ -20,30 +21,35 @@ function nonNegative(name: string, fallback: string): number {
   return value;
 }
 
-// One or more NEAR RPC URLs, comma separated, tried in order. A TEE shares its egress IP with other
-// CVMs, so a single free RPC rate limits it.
-const nearRpcUrls = (process.env.NEAR_RPC_URL ?? "https://rpc.testnet.near.org")
-  .split(",")
-  .map((url) => url.trim())
-  .filter(Boolean);
+/** Deployment addresses written by ops/scripts/deploy-testnet.ts (or ops mainnet deploy). */
+const deploymentFile = process.env.DEPLOYMENT_FILE ?? fileURLToPath(new URL("../../deployments/robinhood-testnet.json", import.meta.url));
+// The deployment file (baked into the TEE image) names the NEAR network in agentTee.network, testnet
+// when absent. A missing file only happens in tests and local runs without the trigger loop.
+const deployment: { chainId?: number } | undefined = existsSync(deploymentFile) ? JSON.parse(readFileSync(deploymentFile, "utf8")) : undefined;
 
-/** Robinhood Chain testnet only until mainnet is approved. */
+// One or more NEAR RPC URLs, comma separated, tried in order. A TEE shares its egress IP with other
+// CVMs, so a single free RPC rate limits it. NEAR_NETWORK, when set, must agree with the file.
+const near = nearSettings(deployment, process.env);
+
+const robinhoodChain = deployment?.chainId === robinhoodMainnet.id ? robinhoodMainnet : robinhoodTestnet;
+
 export const config = {
   agentContractId: required("AGENT_CONTRACT_ID"),
   sponsorAccountId: required("SPONSOR_ACCOUNT_ID"),
   sponsorPrivateKey: required("SPONSOR_PRIVATE_KEY"),
-  nearNetwork: "testnet" as const,
-  mpcContractId: process.env.MPC_CONTRACT_ID ?? "v1.signer-prod.testnet",
+  nearNetwork: near.network,
+  mpcContractId: near.mpcContractId,
   /** Pinned CKD domain public key of the MPC network, required in a TEE (see mpc-key.ts). */
   mpcCkdPublicKey: process.env.MPC_CKD_PUBLIC_KEY,
-  nearRpcUrls,
-  nearRpcUrl: nearRpcUrls[0],
-  robinhoodRpcUrl: process.env.ROBINHOOD_RPC_URL ?? "https://rpc.testnet.chain.robinhood.com",
+  nearRpcUrls: near.rpcUrls,
+  nearRpcUrl: near.rpcUrls[0],
+  /** Robinhood Chain of the deployment file, testnet when there is none. */
+  robinhoodChain,
+  robinhoodRpcUrl: process.env.ROBINHOOD_RPC_URL ?? robinhoodChain.rpcUrls.default.http[0],
   /** Local mode derives a fixed agent account from the sponsor key. Never set in a TEE. */
   localMode: process.env.AGENT_LOCAL_MODE === "true",
   port: Number(process.env.PORT ?? "3140"),
-  /** Deployment addresses written by ops/scripts/deploy-testnet.ts. */
-  deploymentFile: process.env.DEPLOYMENT_FILE ?? fileURLToPath(new URL("../../deployments/robinhood-testnet.json", import.meta.url)),
+  deploymentFile,
   /** Supabase reads use the service role key, which bypasses row level security. */
   supabaseUrl: process.env.SUPABASE_URL ?? "",
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",

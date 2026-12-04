@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { KIND_BUY_LIMIT, KIND_STOP_LOSS, KIND_TRAILING_STOP } from "@veilstop/shared";
 
-import { deployment, explorerAddress, explorerTx, nearAccount, nearTx, type TeeMeasurements } from "@/lib/deployment";
+import { deployment, explorerAddress, explorerTx, nearAccount, nearTx, network, type TeeMeasurements } from "@/lib/deployment";
 import { readEscrowAgent, readMarket, readOrders, readOwnerChanges } from "@/lib/escrow";
 import { changedFields, changeState, formatDelay, type MarketChangeInput } from "@/lib/owner-changes";
 import { agentLabel, answered, STALE_TICK_MS } from "@/lib/liveness";
@@ -109,7 +109,7 @@ export function VerifyView() {
         Verify the <em>agent</em>
       </h1>
       <p className="mt-2 max-w-2xl text-muted">
-        Everything on this page is read live from NEAR testnet and Robinhood Chain testnet in your browser. Nothing here comes from a Mistline API. Your browser reads both chains directly.
+        Everything on this page is read live from {network.nearName} and {network.chainName} in your browser. Your browser reads both chains directly. The one exception is the agent&apos;s online status, which this site relays from the agent&apos;s own status page.
       </p>
 
       <section className="mt-10">
@@ -120,7 +120,7 @@ export function VerifyView() {
               <tr className="border-b border-line">
                 <th className="px-4 py-2.5 font-normal">Part</th>
                 <th className="px-4 py-2.5 font-normal">Runs on</th>
-                <th className="px-4 py-2.5 font-normal">On testnet</th>
+                <th className="px-4 py-2.5 font-normal">On {network.networkWord}</th>
               </tr>
             </thead>
             <tbody className="[&_td]:px-4 [&_td]:py-2.5 [&_tr]:border-b [&_tr]:border-line [&_tr:last-child]:border-0">
@@ -132,7 +132,7 @@ export function VerifyView() {
               <tr>
                 <td>Agent</td>
                 <td>{deployment.tee.platform}, dstack {deployment.tee.dstackVersion}, {deployment.tee.instanceType}</td>
-                <td><Pill tone="wait">Real, runs in test windows</Pill></td>
+                <td>{network.mainnet ? <Pill tone="done">Real</Pill> : <Pill tone="wait">Real, runs in test windows</Pill>}</td>
               </tr>
               <tr>
                 <td>Fill signatures</td>
@@ -146,12 +146,16 @@ export function VerifyView() {
               </tr>
               <tr>
                 <td>Price feed and pool</td>
-                <td>
-                  Testnet has no Chainlink feed or Uniswap v3, so Mistline runs its own feed and pool per market. A mirror script on our server copies the mainnet
-                  Chainlink price of each market ({deployment.markets.map((m) => m.symbol).join(", ")}) every 5 minutes while mainnet is fresh, so testnet goes
-                  stale when mainnet does.
-                </td>
-                <td><Pill tone="muted">Stand-in</Pill></td>
+                {network.mainnet ? (
+                  <td>The Chainlink price feed and the Uniswap v3 pool of each market ({deployment.markets.map((m) => m.symbol).join(", ")}) on {network.chainName}</td>
+                ) : (
+                  <td>
+                    Testnet has no Chainlink feed or Uniswap v3, so Mistline runs its own feed and pool per market. A mirror script on our server copies the mainnet
+                    Chainlink price of each market ({deployment.markets.map((m) => m.symbol).join(", ")}) every 5 minutes while mainnet is fresh, so testnet goes
+                    stale when mainnet does.
+                  </td>
+                )}
+                <td>{network.mainnet ? <Pill tone="done">Real</Pill> : <Pill tone="muted">Stand-in</Pill>}</td>
               </tr>
               <tr>
                 <td>Private copilot</td>
@@ -353,7 +357,7 @@ export function VerifyView() {
         </div>
         {agents.data && agents.data.length === 0 && (
           <p className="card p-5 text-sm text-muted">
-            No agent is registered right now. On testnet the attested agent runs during test windows, so open orders wait in escrow and can still be cancelled. Fills resume when an agent registers with a fresh attestation.
+            No agent is registered right now.{network.mainnet ? "" : " On testnet the attested agent runs during test windows."} Open orders wait in escrow and can still be cancelled. Fills resume when an agent registers with a fresh attestation.
           </p>
         )}
         {agents.data && agents.data.length > 0 && (

@@ -321,6 +321,13 @@ export function readbackProblems(e: Expected, r: EscrowReads): { problems: strin
   if (r.paused) p.push("the escrow is paused");
   const wanted = new Set(e.markets.map((m) => m.token.toLowerCase()));
   for (const t of r.marketTokens) if (!wanted.has(t.toLowerCase())) p.push(`a market outside the launch set exists for token ${t}`);
+  // Positive control (audit F11-04): a scan that misses a market the escrow holds is incomplete, so
+  // its silence about outside markets proves nothing.
+  const seen = new Set(r.marketTokens.map((t) => t.toLowerCase()));
+  for (const spec of e.markets) {
+    const m = r.markets[spec.symbol];
+    if (m && !eq(m.config.feed, zeroAddress) && !seen.has(spec.token.toLowerCase())) p.push(`${spec.symbol}: set on the escrow but missing from the MarketUpdated logs, the log scan is incomplete`);
+  }
   for (const spec of e.markets) {
     const m = r.markets[spec.symbol];
     if (!m) {
@@ -662,6 +669,16 @@ export function deploymentRecord(input: {
     ...(input.inFlight ? { inFlight: input.inFlight } : {}),
     readAt: { block: input.readAt.block.toString(), timestamp: input.readAt.timestamp.toString() },
   };
+}
+
+/**
+ * The record to write, with the `agentTee` section of the file on disk carried over. That section
+ * belongs to `npm run tee` (NEAR network, agent contract, owner, CVM, measurements, order key), and
+ * dropping it would make the NEAR tooling and the site sync refuse the file (audit M7-01).
+ */
+export function keepAgentTee(record: Record<string, unknown>, onDisk: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (!onDisk || onDisk.agentTee === undefined || record.agentTee !== undefined) return record;
+  return { ...record, agentTee: onDisk.agentTee };
 }
 
 /**

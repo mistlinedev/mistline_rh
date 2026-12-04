@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { createPublicClient, createWalletClient, http, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { HttpEnvelopeUploader, parseDeployment, robinhoodMainnet, robinhoodTestnet, SupabaseOrderStore, type Deployment, type OrderStore } from "@veilstop/shared";
+import { assertNearRpcNetwork, deploymentNearNetwork, HttpEnvelopeUploader, NEAR_NETWORKS, nearSettings, parseDeployment, robinhoodMainnet, robinhoodTestnet, SupabaseOrderStore, type Deployment, type OrderStore } from "@veilstop/shared";
 import { FileOrderStore } from "@veilstop/shared/file-store";
 
 const envFile = new URL("../.env", import.meta.url);
@@ -61,9 +61,34 @@ export function orderStore(): { store: OrderStore; label: string } {
   return { store: new FileOrderStore(path), label: `file ${path}` };
 }
 
-/** A no-argument view on the NEAR agent contract. */
+let checkedRpc: Promise<string> | undefined;
+
+/**
+ * The RPC for agent contract views: NEAR_RPC_URL (through nearSettings, first entry) or the archival
+ * RPC of the deployment's network, checked once to serve that network (audit F11-08).
+ */
+function agentContractRpc(draft: Record<string, any>): Promise<string> {
+  checkedRpc ??= (async () => {
+    const network = deploymentNearNetwork(draft, process.env.NEAR_NETWORK);
+    const url = process.env.NEAR_RPC_URL ? nearSettings(draft, process.env).rpcUrls[0] : NEAR_NETWORKS[network].archivalRpcUrl;
+    await assertNearRpcNetwork([url], network);
+    return url;
+  })();
+  return checkedRpc;
+}
+
+/** The agent contract of the deployment file. AGENT_CONTRACT_ID may only repeat it. */
+function agentContractId(draft: Record<string, any>): string {
+  const fromFile = draft.agentTee?.contractId;
+  const fromEnv = process.env.AGENT_CONTRACT_ID;
+  if (typeof fromFile === "string" && fromEnv && fromEnv !== fromFile) throw new Error(`AGENT_CONTRACT_ID ${fromEnv} differs from agentTee.contractId ${fromFile} of the deployment file`);
+  return typeof fromFile === "string" ? fromFile : required("AGENT_CONTRACT_ID");
+}
+
+/** A no-argument view on the NEAR agent contract, on the archival RPC of the deployment's NEAR network. */
 async function agentContractView(method: string): Promise<unknown> {
-  const res = await fetch(process.env.NEAR_RPC_URL ?? "https://archival-rpc.testnet.fastnear.com", {
+  const draft = await readDeploymentDraft();
+  const res = await fetch(await agentContractRpc(draft), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -73,7 +98,7 @@ async function agentContractView(method: string): Promise<unknown> {
       params: {
         request_type: "call_function",
         finality: "final",
-        account_id: required("AGENT_CONTRACT_ID"),
+        account_id: agentContractId(draft),
         method_name: method,
         args_base64: Buffer.from("{}").toString("base64"),
       },
@@ -92,6 +117,11 @@ export async function agentOrderPublicKey(): Promise<{ publicKey: Hex; version: 
   const [version, value] = await Promise.all([agentContractView("get_order_key_version"), agentContractView("get_order_public_key")]);
   if (typeof version !== "number" || !Number.isInteger(version) || version < 1) throw new Error(`agent contract answered order key version ${JSON.stringify(version)}`);
   if (typeof value !== "string" || !/^0x[0-9a-f]{64}$/i.test(value)) throw new Error(`agent has not published order key v${version} yet`);
+  // Seal only to the key the site pins (audit F11-07): a lying RPC must not pick the key.
+  const pinned = (await readDeploymentDraft()).agentTee ?? {};
+  if (typeof pinned.orderPublicKey !== "string") throw new Error("the deployment file pins no agentTee.orderPublicKey, refusing to seal (run npm run sync in web first)");
+  if (pinned.orderPublicKey.toLowerCase() !== value.toLowerCase()) throw new Error(`the agent contract answers order key ${value}, the deployment file pins ${pinned.orderPublicKey}`);
+  if ((pinned.orderKeyVersion ?? 1) !== version) throw new Error(`the agent contract is on order key v${version}, the deployment file pins v${pinned.orderKeyVersion ?? 1}`);
   return { publicKey: value as Hex, version };
 }
 

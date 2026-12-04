@@ -294,6 +294,8 @@ contract VeilstopEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     /// @notice enableMarket was called for a market that is already enabled.
     /// @param token Stock Token address.
     error MarketAlreadyEnabled(address token);
+    /// @notice renounceOwnership is disabled (audit F9-04).
+    error RenounceDisabled();
     /// @notice Nothing is queued to apply or cancel.
     error NoPendingChange();
     /// @notice The queued change is still waiting.
@@ -657,6 +659,12 @@ contract VeilstopEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         if (market.enabled) revert MarketAlreadyEnabled(token);
         market.enabled = true;
         emit MarketEnabled(token);
+    }
+
+    /// @notice Disabled. An escrow without an owner could never be unpaused, so a renounce on a paused
+    /// escrow would stop creation and fills for good. Ownership moves only by the two-step handover.
+    function renounceOwnership() public pure override {
+        revert RenounceDisabled();
     }
 
     /// @notice Stops order creation and execution. Cancels keep working.

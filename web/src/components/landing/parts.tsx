@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { KIND_TRAILING_STOP } from "@veilstop/shared";
 import { useEffect, useRef, useState } from "react";
 
-import { explorerTx } from "@/lib/deployment";
+import { explorerTx, network } from "@/lib/deployment";
 import { readOrders, type OrderRecord } from "@/lib/escrow";
 import { STATUS_CANCELLED, STATUS_EXECUTED } from "@/lib/status";
 import { formatPrice, formatUnits, shortHex } from "@/lib/units";
@@ -44,7 +44,7 @@ export function Marquee() {
             <b className={it.tag === "FILLED" ? "text-amber" : it.tag === "SEALED" ? "text-mist" : "text-faint"}>{it.tag}</b> {it.text} {it.sealed && <i className="sealed" />}
           </span>
         ))}
-        <span>ESCROW v2 · ROBINHOOD CHAIN TESTNET</span>
+        <span>ESCROW v2 · {network.chainName.toUpperCase()}</span>
       </div>
     </div>
   );
@@ -321,10 +321,16 @@ export function PinnedFill() {
           <div className="lp-sold">
             <div className="font-display text-[clamp(2.4rem,4.6vw,4.2rem)] leading-none text-amber [text-shadow:0_0_40px_rgb(232_176_75/0.35)]">381.87 USDG</div>
             <p className="mt-2.5 font-mono text-xs text-muted">
-              peak $410 · floor 381.15 · filled by the attested agent ·{" "}
-              <a href={explorerTx(FILL_TX)} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:text-ink">
-                see the fill
-              </a>
+              peak $410 · floor 381.15 · filled by the attested agent
+              {/* FILL_TX is a testnet fill, so a mainnet build does not link it to the mainnet explorer. */}
+              {!network.mainnet && (
+                <>
+                  {" · "}
+                  <a href={explorerTx(FILL_TX)} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:text-ink">
+                    see the fill
+                  </a>
+                </>
+              )}
             </p>
           </div>
         </div>

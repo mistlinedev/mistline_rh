@@ -1,12 +1,16 @@
-// Read-only NEAR testnet calls from the browser: the agent contract's views and the history of
-// measurement approvals. Every RPC URL answers CORS, and the call moves on to the next URL on a
-// rate limit or outage.
+// Read-only NEAR calls from the browser, on the network of the synced deployment (near.network):
+// the agent contract's views and the history of measurement approvals. Every RPC URL answers CORS,
+// and the call moves on to the next URL on a rate limit or outage.
+import { NEAR_NETWORKS, parseNearNetwork } from "@veilstop/shared";
+
 import { deployment, type TeeMeasurements } from "./deployment.ts";
 import { checkedOrderKey, checkedOrderKeyVersion } from "./order-key.ts";
 
-const RPC_URLS = ["https://rpc.testnet.fastnear.com", "https://archival-rpc.testnet.fastnear.com", "https://rpc.testnet.near.org"];
-const ARCHIVAL = "https://archival-rpc.testnet.fastnear.com";
-const NEARBLOCKS = "https://api-testnet.nearblocks.io/v1";
+const NET = NEAR_NETWORKS[parseNearNetwork(deployment.near.network)];
+// FastNEAR first, the order the site always used.
+const RPC_URLS = [...NET.rpcUrls.filter((url) => url.includes("fastnear")), ...NET.rpcUrls.filter((url) => !url.includes("fastnear"))];
+const ARCHIVAL = NET.archivalRpcUrl;
+const NEARBLOCKS = NET.nearblocksApiUrl;
 
 async function rpc<T>(method: string, params: unknown, urls = RPC_URLS): Promise<T> {
   let last: unknown;

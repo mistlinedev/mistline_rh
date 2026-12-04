@@ -33,10 +33,18 @@ test("accepts ENVELOPE_UPLOAD_LIVE=1 or a marker with envelopeUploadLive true, n
 });
 
 test("npm run deploy runs the check after the build and leak check, before the upload", () => {
+  // npm run deploy runs scripts/deploy-mainnet.mjs (audit F10-08), so the order is read from its main().
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  const steps = String(pkg.scripts.deploy).split("&&").map((s: string) => s.trim());
-  const at = (needle: string) => steps.findIndex((s: string) => s.includes(needle));
-  assert.ok(at("check-upload-ready.mjs") > at("leak-check.mjs") && at("leak-check.mjs") > at("npm run build"));
+  assert.equal(pkg.scripts.deploy, "node scripts/deploy-mainnet.mjs");
+  const source = readFileSync(new URL("../scripts/deploy-mainnet.mjs", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("function main()"));
+  const at = (needle: string) => {
+    const i = body.indexOf(needle);
+    assert.ok(i >= 0, `${needle} missing from deploy-mainnet.mjs main()`);
+    return i;
+  };
+  assert.ok(at("assertMainnetBuild(") < at('run("npm run build")'));
+  assert.ok(at("check-upload-ready.mjs") > at("leak-check.mjs") && at("leak-check.mjs") > at('run("npm run build")'));
   assert.ok(at("check-upload-ready.mjs") < at("wrangler pages deploy"));
 });
 

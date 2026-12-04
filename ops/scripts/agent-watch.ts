@@ -7,7 +7,8 @@
 // Env: AGENT_CONTRACT_ID (default from DEPLOYMENT_FILE agentTee.contractId), DEPLOYMENT_FILE,
 // WATCH_STATE_FILE (default ~/.local/state/mistline-agent-watch.json), TELEGRAM_BOT_TOKEN,
 // TELEGRAM_CHAT_ID, STATUS_URL (optional, the CVM's /status), STALE_TICK_SECONDS (default 180),
-// HISTORY_LOADING_MINUTES (default 10), NEAR_RPC_URL (optional, tried first).
+// HISTORY_LOADING_MINUTES (default 10), NEAR_RPC_URL (optional, tried first before the public RPCs of
+// the deployment's NEAR network, agentTee.network, testnet when absent; NEAR_NETWORK must agree).
 // M3 checks (src/watch-checks.ts): ROBINHOOD_RPC_URL (default the public RPC of the deployment's
 // chain), AGENT_EVM_ADDRESS (default the deployment's agent) with AGENT_MIN_ETH (default 0.001),
 // SPONSOR_ACCOUNT_ID (the check is off when unset) with SPONSOR_MIN_NEAR (default 3), and every
@@ -19,6 +20,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { deploymentNearNetwork, NEAR_NETWORKS, nearRpcNetworkCheck } from "../src/near-network.ts";
 import { decide, historyLoadingMs, isValidEntry, parseLiveStatus, parseState, staleTickMs, type AgentEntry, type LiveCheck, type LiveStatus } from "../src/agent-watch.ts";
 import {
   chainRpcUrl,
@@ -34,14 +36,13 @@ import {
   type FeedReading,
 } from "../src/watch-checks.ts";
 
-const NEAR_RPC_URLS = [process.env.NEAR_RPC_URL, "https://archival-rpc.testnet.fastnear.com", "https://rpc.testnet.fastnear.com", "https://rpc.testnet.near.org"].filter((u): u is string => !!u);
 const STATUS_TIMEOUT_MS = 10_000;
 const dry = process.argv.includes("--dry");
 
 interface DeploymentFile {
   chainId?: number;
   agent?: string;
-  agentTee?: { contractId?: string };
+  agentTee?: { contractId?: string; network?: string };
   markets?: Record<string, { symbol?: string; feed?: string }>;
 }
 
@@ -54,6 +55,14 @@ function loadDeployment(): DeploymentFile | undefined {
   }
 }
 const deployment = loadDeployment();
+const nearNet = NEAR_NETWORKS[deploymentNearNetwork(deployment, process.env.NEAR_NETWORK)];
+// NEAR_RPC_URL is dropped when it serves the other network: an implicit account such as the sponsor
+// can exist on both, and its balance there would silence the low balance alert (audit F11-08).
+const envRpc = process.env.NEAR_RPC_URL;
+const envRpcWrong = envRpc ? (await nearRpcNetworkCheck([envRpc], nearNet.network)).wrong : [];
+if (envRpcWrong.length > 0) console.error(`ignoring NEAR_RPC_URL, ${envRpcWrong[0]}`);
+// The order the watch always used: archival, FastNEAR, then near.org.
+const NEAR_RPC_URLS = [envRpcWrong.length > 0 ? undefined : envRpc, nearNet.archivalRpcUrl, ...nearNet.rpcUrls.filter((u) => u !== nearNet.archivalRpcUrl).reverse()].filter((u): u is string => !!u);
 
 function contractId(): string {
   if (process.env.AGENT_CONTRACT_ID) return process.env.AGENT_CONTRACT_ID;
@@ -160,7 +169,8 @@ async function send(text: string): Promise<boolean> {
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: chat, text, disable_web_page_preview: true }),
+    // Testnet and mainnet watches share one chat, so every message names its network.
+    body: JSON.stringify({ chat_id: chat, text: text.replaceAll("Mistline watch:", `Mistline watch (${nearNet === NEAR_NETWORKS.mainnet ? "mainnet" : "testnet"}):`), disable_web_page_preview: true }),
     signal: AbortSignal.timeout(15_000),
   });
   return res.ok;

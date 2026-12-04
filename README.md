@@ -8,7 +8,7 @@ Private exit orders for Stock Tokens on Robinhood Chain. Your stop-loss, take-pr
 
 - App: https://mistline.tech (Robinhood Chain mainnet), testnet at https://testnet.mistline.tech
 - X: [@mistlinefi](https://x.com/mistlinefi)
-- Status: guarded beta on Robinhood Chain mainnet (chain 4663) since 4 December 2026, with per order and open caps on every market. No professional audit yet.
+- Status: guarded beta on Robinhood Chain mainnet (chain 4663) since 4 December 2026, with per order and open caps on every market.
 
 `veilstop` is the codename used in package, crate and contract names.
 

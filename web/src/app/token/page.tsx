@@ -13,6 +13,7 @@ const SECTIONS = [
   { id: "team", title: "Team allocation" },
   { id: "tax", title: "Trade tax" },
   { id: "fees", title: "Where fees go" },
+  { id: "utility", title: "Utility" },
   { id: "not", title: "What it is not" },
 ];
 
@@ -96,11 +97,30 @@ export default function TokenPage() {
           </li>
         </ul>
 
-        <H id="not" n={6}>
+        <H id="utility" n={6}>
+          Utility
+        </H>
+        <p>
+          <strong>Today, $MSLN powers the build.</strong> The trade tax pays for the agent, its gas and the escrow audit, and funds the monthly buyback and burn.
+        </p>
+        <p>
+          <strong>Next, holder utility tied to the product:</strong>
+        </p>
+        <ul className="list-disc space-y-2 pl-5">
+          <li>
+            <strong>Market voting.</strong> Holders vote on which stocks Mistline lists next.
+          </li>
+          <li>
+            <strong>Early access.</strong> Holders try new features and markets before everyone else.
+          </li>
+        </ul>
+        <p>Neither is live yet. Each one ships on this page before we talk it up.</p>
+
+        <H id="not" n={7}>
           What it is not
         </H>
         <p>
-          $MSLN is not a share of Mistline, its escrow or user funds. Mistline charges no fee on orders, so there is no protocol revenue behind it. Holding it gives no rights over orders or the agent. See the{" "}
+          $MSLN is not a share of Mistline, its escrow or user funds. Mistline charges no fee on orders, so there is no protocol revenue behind it. Holding it gives no claim on revenue and no rights over orders, user funds or the agent. See the{" "}
           <Link href="/terms/" className={link}>
             Terms
           </Link>
